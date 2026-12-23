@@ -186,7 +186,7 @@ images had an outdated busybox.
 Known exception: `rsa` (RUSTSEC-2023-0071) comes with `openidconnect`. The flaw concerns
 private keys; here it only checks signatures.
 
-Not proven: the GitHub workflows on GitHub itself; a physical x86_64 machine; 500 hosts for days instead of minutes; real sensors, GPUs, batteries, S.M.A.R.T.
+Not proven: a physical x86_64 machine; 500 hosts for days instead of minutes; real sensors, GPUs, batteries, S.M.A.R.T.
 and IPMI, which were tested with captured output only.
 
 ## One `.env` per service, `deploy/up.sh`
@@ -326,3 +326,9 @@ The mockup at `/demo` and everything only it used are gone.
 | 10 pages at 1400 px (dark, light) and 390 px, production build | no console errors, no sideways page scroll |
 | Links in the side menu and the account menu | open their pages |
 | `/demo` | "404 Not Found" |
+| CI and release workflow on GitHub, tag `v0.1.0` | all jobs passed; release page and packages for both processors |
+| Downloads and images without signing in | checksums fit, both images can be pulled |
+| Published server image with the published agents, arm64 and x86_64 (translated) | both enrolled, samples stored; pages open without console errors |
+
+Not proven: `install.sh` from the release archive on a real server, the release's Kubernetes
+manifests in a cluster.
