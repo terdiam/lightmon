@@ -1,0 +1,39 @@
+# Start it with deploy/up.sh docker, which writes the .env files.
+# Put a TLS reverse proxy in front of the server in production.
+name: lightmon
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17
+    # raw: values are taken as they are, as kubectl does.
+    env_file: [{ path: db/.env, format: raw }]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U postgres -d lightmon
+      interval: 2s
+      retries: 60
+
+  server:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: server }
+    init: true
+    restart: unless-stopped
+    env_file: [{ path: ../crates/server/.env, format: raw }]
+    volumes: [server:/var/lib/lightmon]
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Test agent: it sees the container, not the Docker host.
+  agent:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: agent }
+    init: true
+    profiles: [agent]
+    command: run
+    restart: unless-stopped
+    env_file: [{ path: ../crates/agent/.env, format: raw }]
+    volumes: [agent:/var/lib/lightmon]
+    depends_on: [server]
+
+volumes:
+  db:
+  server:
+  agent:

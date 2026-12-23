@@ -1,0 +1,18 @@
+[Unit]
+Description=lightmon agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/lightmon-agent run
+User=lightmon
+StateDirectory=lightmon
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the lightmon probe every 5 minutes
+
+[Timer]
+OnActiveSec=10
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

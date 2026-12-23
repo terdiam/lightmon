@@ -1,0 +1,309 @@
+# lightmon
+
+Server monitoring: a Rust agent on each Linux host, a Rust backend, TimescaleDB for history.
+
+**Status: early.** What was tested, how, and what was not is in
+[docs/verification.md](docs/verification.md).
+
+## Run it
+
+One script starts everything, each service with its own `.env` file:
+
+```bash
+deploy/up.sh docker
+```
+```bash
+docker compose -f deploy/docker-compose.yml exec server lightmon-server create-admin admin
+```
+
+Open <http://localhost:8080> and sign in. The first run writes the files below from the
+`.env.example` next to each, with a random database password; later runs leave them alone.
+`deploy/up.sh env` only writes them. Git and Docker images leave `.env` files out.
+
+| File | For |
+| --- | --- |
+| `deploy/db/.env` | database: password and name |
+| `crates/server/.env` | server: database address, public address, single sign-on |
+| `crates/agent/.env` | agent: server address, server key, token |
+| `web/.env` | only `bun run dev`: where the server is |
+
+Values are taken as they are: no quotes, no comments after a value. The database password
+is in two files and is read only when the database is created. To change it later, change
+it in the database (`ALTER USER postgres PASSWORD ...`) and in both files.
+
+| | Command |
+| --- | --- |
+| Docker | `deploy/up.sh docker` |
+| Kubernetes | `deploy/up.sh kubernetes <context> <images> [version]`, images such as `ghcr.io/owner` |
+| Local, with cargo | `deploy/up.sh local`; first admin: `deploy/up.sh local create-admin admin` |
+| Agent, with cargo | `deploy/up.sh agent` |
+
+Run the command again after changing a `.env` file. To add the agent, create a token under
+Settings, Tokens (for a Kubernetes cluster if it runs in one), put it and the server key into
+`crates/agent/.env`, and run the command again. Docker's agent is for testing: it sees its
+container, not the host. In Kubernetes there is one per node and one for the cluster.
+Local data is separate from Docker's: another database, and the server key in `data/`.
+
+Each [release](https://github.com/terdiam/lightmon/releases) also comes as ready images for
+x86_64 and arm64, `ghcr.io/terdiam/lightmon-server` and `ghcr.io/terdiam/lightmon-agent`. In
+Kubernetes: `deploy/up.sh kubernetes <context> ghcr.io/terdiam 0.1.0`. `deploy/up.sh docker`
+builds its own from the source.
+
+The server speaks plain HTTP; put a TLS reverse proxy or an Ingress in front of it. The
+agent refuses `http://` to another machine unless `LIGHTMON_INSECURE_HTTP=1`.
+
+## Install the agent
+
+Under Settings, Tokens, create a token and run the command shown there on the host to
+monitor (Linux with systemd, x86_64 or arm64):
+
+```bash
+curl -fsSL https://monitor.example.com/install.sh | sudo sh -s -- https://monitor.example.com <server-key> <token>
+```
+
+The script and the agent come from your lightmon server; the Docker image has the agent for
+both processors. That needs the server's `https://` address. `http://localhost` works too,
+only on the machine the server runs on. A server started with cargo has no agent to offer
+unless `LIGHTMON_AGENT_DIR` names a folder with the archives.
+
+Without the script, take `lightmon-agent-<version>-linux-<x86_64|aarch64>.tar.gz` from the
+release, check it against `SHA256SUMS`, unpack it and run
+`sudo ./install.sh <server> <server-key> <token>` in it.
+
+A token says which host group its hosts go to, how long it is valid, and whether it works
+once or for any number of servers. The page lists every token with its state and lets you
+revoke it. The token itself is shown only when it is made; the server keeps a hash.
+
+The binary is static and needs nothing else;
+`smartctl`, `nvidia-smi`, `ipmitool`, `zpool` are used when they are there. The agent
+runs as the user `lightmon`. A timer runs `lightmon-agent probe` as root for what only
+root can read (disk health, which program owns a port); it takes no input and has no
+network. Containers are only seen after `sudo usermod -aG docker lightmon`, which is
+as good as root on that host.
+
+To update, update the server first, then run the command again with only the server's
+address after `--`. To remove the agent: `systemctl disable --now lightmon-agent lightmon-probe.timer`, then
+delete `/usr/local/bin/lightmon-agent`, `/etc/systemd/system/lightmon-*`,
+`/etc/lightmon` and `/var/lib/lightmon`.
+
+## Security
+
+Found a vulnerability? See [SECURITY.md](SECURITY.md).
+
+- Agent payloads and server replies are encrypted with HPKE (RFC 9180,
+  X25519 / HKDF-SHA256 / AES-256-GCM) inside TLS, and authenticated with the
+  agent's key. Replays and requests more than 5 minutes off are rejected, so
+  keep NTP running.
+- The agent opens no ports and runs no commands sent by the server.
+- Keep a copy of the server key (`LIGHTMON_KEY_FILE`) away from the server. Without
+  it every agent has to enroll again, and channel secrets, the S3 secret and
+  authenticator apps have to be set up again. Key rotation is not implemented yet.
+
+### Accounts
+
+- Roles: `admin` manages everything. `operator` reads, acknowledges alerts and plans
+  maintenance; `viewer` only reads. Both see just the hosts in their groups; a host
+  without a group is visible to admins only. Settings, Host groups, says which hosts and users
+  are in a group, and gives it an icon and a colour.
+- Passwords need 12 characters (Argon2id). Five wrong ones lock the account for
+  15 minutes. Sessions last 12 hours.
+- Locked out or lost your second factor: run `create-admin <name>` again. It
+  resets the password, the lock, the authenticator app and the passkeys.
+
+### Second factors and passkeys
+
+Each user turns these on under Settings: an authenticator app (TOTP, with ten
+one-time recovery codes) and passkeys. Admins can require a second factor per
+role and reset someone else's. Authenticator secrets are encrypted in the
+database with a key derived from the server key.
+
+Passkeys need `LIGHTMON_PUBLIC_URL`, the address people open, such as
+`https://monitor.example.com` (`http://localhost:8080` for testing). They are
+bound to that host name: change it and every passkey has to be added again.
+
+### Single sign-on
+
+Any OpenID Connect provider (Keycloak, Authentik, Google, Entra ID). GitHub
+sign-in is OAuth only, not OpenID Connect: put it behind Keycloak or Authentik.
+Register `<public URL>/api/auth/oidc/callback` as the redirect URI, then set in
+`crates/server/.env`:
+
+| Variable | Meaning |
+| --- | --- |
+| `LIGHTMON_PUBLIC_URL` | required |
+| `LIGHTMON_OIDC_ISSUER` | the provider's issuer URL; turns single sign-on on |
+| `LIGHTMON_OIDC_CLIENT_ID` | required |
+| `LIGHTMON_OIDC_CLIENT_SECRET` or `..._SECRET_FILE` | for confidential clients |
+| `LIGHTMON_OIDC_NAME` | shown on the button |
+| `LIGHTMON_OIDC_ROLE_CLAIM` | ID token claim with groups or roles, default `groups` |
+| `LIGHTMON_OIDC_ADMIN`, `..._OPERATOR`, `..._VIEWER` | claim value that grants each role |
+| `LIGHTMON_OIDC_DEFAULT_ROLE` | role when nothing matches; unset refuses the sign-in |
+
+The role follows the provider at every sign-in, and MFA is the provider's job.
+An account is never linked to a local one by name. Removing someone at the
+provider does not end a session already open; disable the user here for that.
+
+### Browser encryption
+
+API requests and responses are HPKE-sealed inside TLS, so a proxy or CDN that
+terminates TLS and logs bodies cannot read them. It does not stop one that can
+*change* traffic: the server itself delivers the JavaScript and the public key,
+and the session cookie is an ordinary HTTP header. TLS remains what protects you.
+The page needs `https://` or `localhost`.
+
+## Web servers, PHP and address checks
+
+nginx, Caddy and PHP-FPM are found by themselves once they offer figures:
+
+- nginx: a page with `stub_status;`, open to 127.0.0.1 only.
+- Caddy: `metrics` in the global options (`servers { metrics }` before 2.9).
+- PHP-FPM: `pm.status_path = /status` in the pool, and access to its socket for the
+  agent: `listen.acl_users = www-data,lightmon`. Set `pm.status_listen` as well, or
+  the status page has to wait for a free process like any other request. The page need
+  not be open in the web server.
+
+Other places, and addresses that should answer, go into `/etc/lightmon/agent.toml`; see
+[deploy/agent.toml](deploy/agent.toml). An address is checked every minute: any answer
+below 400 is good, redirects are not followed.
+
+## Logs
+
+The agent sends the journal (which needs the group `systemd-journal` or `adm`), access and
+error logs of nginx, Caddy and PHP-FPM, and container logs. Passwords, tokens, keys and card
+numbers are blanked before a line leaves the host; that catches the usual forms, not every
+secret somebody may print. `log_level` in `agent.toml` sets how much is sent, `off` for nothing.
+
+## Kubernetes
+
+The server itself can run there too: [deploy/kubernetes-server.yml](deploy/kubernetes-server.yml),
+see [Run it](#run-it).
+
+[deploy/kubernetes.yml](deploy/kubernetes.yml) runs one agent per node (host, pod usage,
+pod logs, volume usage) and one for the cluster (nodes, workloads, pods, volume claims,
+events). The cluster shows up as a host of its own. Under Settings, Tokens, create a
+token for a Kubernetes cluster, give the cluster a name, and run the commands shown there;
+later nodes join by themselves until the token expires or is revoked. Hosts that joined stay.
+
+What it may do: list nodes, pods, workloads, claims and events, and read its own node's
+usage. No Secrets, no logs through the API, no exec. The node agent does run as root,
+without capabilities, with the node's files mounted read-only: pod logs belong to root.
+Whoever controls that image can read the node's disk.
+
+Kubelets of kubeadm clusters have certificates that nobody signed unless
+`serverTLSBootstrap` is on; the manifest says what to do.
+
+## Anomalies
+
+Without any rule, the server looks every minute for:
+
+- values unlike the same hour of the last five weeks (median and median deviation).
+  With less than two weeks of history it compares with the last 24 hours, and after a
+  new host's first six hours or so. CPU, memory, load, network, disk latency,
+  temperature, web requests, response times, errors in the logs, failed SSH logins;
+- ports open to other machines that were not there in the host's first hour;
+- disks that will be full within 14 days if they go on growing as in the last week.
+
+Critical ones become alerts after five minutes; Alerts, Delivery sets which and where
+to. "This is expected" teaches it: a port is known from then on, a value has to go
+further than that one for four weeks. Sensitivity is on the Anomalies page.
+
+## Vulnerabilities and fail2ban
+
+The agent sends the list of installed packages (dpkg, apk, rpm), also of the images of
+running containers when it may use the Docker socket. The server compares it with the
+advisories of the distribution, marks what CISA lists as used in attacks, and shows it on
+the Security page. Settings, Vulnerability data, says where the advisories come from:
+
+- **Download** (default): once a day all data of the distributions in use, from OSV.dev.
+  Nothing about your hosts leaves the server. Ubuntu's file is about 1 GB, the others are
+  below 100 MB; the server needs that much room in `/tmp`.
+- **Ask OSV.dev**: less traffic, but names and versions of the installed packages go to
+  Google's API.
+- **Off**.
+
+Outgoing HTTPS is needed to `osv-vulnerabilities.storage.googleapis.com` or, when that
+fails, `www.googleapis.com` (download), `api.osv.dev` (ask), and `www.cisa.gov`.
+
+Covered: Debian, Ubuntu, Alpine, Rocky Linux, AlmaLinux, Red Hat Enterprise Linux. Other
+distributions show "no CVE data". Not covered: packages of npm, pip and the like, programs
+installed by hand, and the images on Kubernetes nodes. Images based on RPM can only be read
+where the host has the `rpm` program. Rocky Linux publishes fewer advisories than Red Hat.
+
+The page also shows settings that make a host easy to break into (SSH as root or with
+passwords, firewall, automatic updates, a restart that is due) and what fail2ban does:
+jails, failed attempts, banned addresses. lightmon only watches and never changes a host.
+SSH and fail2ban are read by the `lightmon-probe` timer, as only root may ask them.
+
+## Alerts
+
+Rules, maintenance windows, channels and quiet hours are under Alerts. A new server
+starts with rules for hosts without data, full disks, busy CPU and memory, failing
+disks, RAID and ZFS, sensors, services and containers, vulnerabilities used in attacks,
+critical ones that have an update, and fail2ban when it stops. An alert fires once a problem
+has lasted the rule's time, and is over one minute after the problem is.
+
+Channels: email (SMTP), Telegram, Slack, Discord, webhook. Messages wait in the
+database and are tried again for a while when a channel is down.
+
+A webhook gets a JSON `POST`. With a secret set, check it: `X-Lightmon-Signature` is
+the hex HMAC-SHA256 of `<X-Lightmon-Timestamp>.<body>`. Refuse old timestamps.
+
+## Backups
+
+Under Settings, create a backup key and turn backups on. Every day the server runs
+`pg_dump`, encrypts it with [age](https://age-encryption.org) and keeps it in
+`LIGHTMON_BACKUP_DIR` (default `data/backups`), in S3-compatible storage, or both.
+A failed backup is an alert. Without the Docker image, install the PostgreSQL client
+programs, of the database's version or newer.
+
+Keep the backup key and the server key somewhere else. The server cannot read its own
+backups, so a lost backup key makes them worthless.
+
+To restore, create an empty database with the **same TimescaleDB version** (it is in
+the file name, after `ts`) and run:
+
+```bash
+DATABASE_URL=postgres://... lightmon-server restore lightmon-....dump.age lightmon-backup-key.txt
+```
+
+Then start the server with the old server key. Everybody has to sign in again. A
+standard `age` program (1.3 or newer) can also decrypt the file into a normal dump.
+
+## Data retention
+
+| Data | Kept |
+|---|---|
+| raw samples (every 10 s) | 7 days, compressed after 1 day |
+| 1 minute rollup | 30 days |
+| 1 hour rollup | 365 days |
+
+Admins can change these under Settings.
+
+Compression, continuous aggregates and retention policies are TimescaleDB
+Community (TSL) features: fine to self-host, not to offer as a database service.
+
+## Development
+
+```bash
+cd web && bun install && bun run build
+```
+```bash
+cargo test
+```
+
+The UI is embedded in the server binary from `web/build`. For UI work run
+`bun run dev` in `web/` next to `deploy/up.sh local`.
+
+Build profiles keep `target/` small: about 2.5 GB with all tests built. Cargo never
+removes old results, so a day of heavy editing can reach 10 GB; run `cargo clean` then.
+```bash
+DATABASE_URL=postgres://postgres:test@127.0.0.1:5432/postgres cargo test -p lightmon-server -- --ignored
+```
+
+`crates/server/examples/load.rs` pretends to be hundreds of hosts.
+
+A release: set the version in `Cargo.toml`, then push the tag `v<version>`. GitHub
+Actions runs the checks, then builds images and static binaries for x86_64 and arm64.
+`deploy/release.sh build v<version> x86_64 <image prefix>` does the same by hand.
+
+Licensed under Apache-2.0.

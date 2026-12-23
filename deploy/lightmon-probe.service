@@ -1,0 +1,16 @@
+[Unit]
+Description=lightmon probe for what only root can read
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lightmon-agent probe
+RuntimeDirectory=lightmon-probe
+RuntimeDirectoryPreserve=yes
+# It takes no input and needs no network.
+PrivateNetwork=true
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryDenyWriteExecute=true

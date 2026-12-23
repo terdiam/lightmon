@@ -1,0 +1,97 @@
+# The lightmon server and its database in Kubernetes. `deploy/up.sh kubernetes` applies
+# this with the images filled in and makes the two Secrets from the .env files:
+#   lightmon-db      deploy/db/.env
+#   lightmon-server  crates/server/.env
+#
+# The server speaks plain HTTP inside the cluster: put an Ingress with TLS in front of it.
+# Keep a copy of the server key (/var/lib/lightmon/server.key), see the README.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lightmon
+  labels:
+    # For the node agent; the same as in kubernetes.yml.
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: Service
+metadata: { name: db, namespace: lightmon }
+spec:
+  selector: { app: lightmon-db }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db, namespace: lightmon }
+spec:
+  serviceName: db
+  selector: { matchLabels: { app: lightmon-db } }
+  template:
+    metadata: { labels: { app: lightmon-db } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsUser: 70, runAsGroup: 70, fsGroup: 70, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: db
+          image: timescale/timescaledb:latest-pg17
+          envFrom: [{ secretRef: { name: lightmon-db } }]
+          env:
+            # The top of a volume may hold lost+found, which initdb refuses.
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ containerPort: 5432 }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }
+            periodSeconds: 5
+          resources: { requests: { cpu: 100m, memory: 512Mi } }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 20Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: server, namespace: lightmon }
+spec:
+  accessModes: [ReadWriteOnce]
+  # The server key, and backups kept locally.
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: server, namespace: lightmon }
+spec:
+  selector: { app: lightmon-server }
+  ports: [{ port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: server, namespace: lightmon }
+spec:
+  replicas: 1
+  # The volume with the server key can be mounted once.
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: lightmon-server } }
+  template:
+    metadata: { labels: { app: lightmon-server } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsUser: 10001, fsGroup: 10001, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: server
+          image: ghcr.io/OWNER/lightmon-server:latest
+          envFrom: [{ secretRef: { name: lightmon-server } }]
+          ports: [{ containerPort: 8080 }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          readinessProbe: { httpGet: { path: /healthz, port: 8080 } }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 }, initialDelaySeconds: 30 }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 512Mi }
+          # /tmp holds a download of vulnerability data while it is read; Ubuntu's is 1 GB.
+          volumeMounts: [{ name: data, mountPath: /var/lib/lightmon }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: server } }
+        - { name: tmp, emptyDir: { sizeLimit: 3Gi } }

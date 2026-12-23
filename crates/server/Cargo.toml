@@ -1,0 +1,48 @@
+[package]
+name = "lightmon-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aes-gcm = { version = "0.11.1", default-features = false }
+age = "0.13"
+anyhow = "1.0.105"
+argon2 = "0.6.0"
+axum = "0.8.9"
+base64 = "0.23.1"
+cvss = "3"
+hex = "0.4.3"
+hmac = "0.13.0"
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "tokio1", "tokio1-rustls", "rustls", "ring", "webpki-roots", "hostname"] }
+lightmon-protocol = { version = "0.1.0", path = "../protocol" }
+object_store = { version = "0.14", default-features = false, features = ["aws", "tokio"] }
+openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
+percent-encoding = "2.3.2"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+rand = "0.10.5"
+rpassword = "7.5.5"
+rust-embed = { version = "8.14.0", features = ["mime-guess"] }
+serde = "1.0.230"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros", "json", "tls-rustls-ring-webpki"] }
+tempfile = "3"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "process", "io-util", "fs", "time", "rt"] }
+totp-rs = { version = "6", features = ["gen_secret", "otpauth"] }
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
+url = "2.5.9"
+uuid = { version = "1.29.3", default-features = false, features = ["serde", "v4"] }
+webauthn-rs = { version = "0.6", features = ["conditional-ui", "danger-allow-state-serialisation", "resident-key-support"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+axum = "0.8"
+base64 = "0.23.1"
+openidconnect = "4"
+reqwest = "0.13.5"
+rsa = { version = "0.9", features = ["getrandom", "pem"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+totp-rs = "6"

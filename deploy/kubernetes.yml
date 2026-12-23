@@ -1,0 +1,140 @@
+# lightmon in Kubernetes: one agent per node, and one for the cluster's objects and events.
+# Everything it may do in the API is to read; Secrets and ConfigMaps are not included.
+#
+# 1. Replace OWNER in the two `image:` lines.
+# 2. Settings > Tokens: create one for a Kubernetes cluster and run the commands shown there.
+#    The pods wait until the Secret exists.
+# Or let `deploy/up.sh kubernetes` do both, with crates/agent/.env.
+#
+# The node agent runs as root without capabilities and sees the node's files read-only,
+# because pod logs and disks are root's. Treat its image like any other part of the node.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lightmon
+  labels:
+    # The node agent needs hostPath, hostPID and hostNetwork.
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: lightmon-node, namespace: lightmon }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: lightmon-cluster, namespace: lightmon }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: lightmon-node }
+rules:
+  - apiGroups: [""]
+    resources: [nodes/stats]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: lightmon-cluster }
+rules:
+  - apiGroups: [""]
+    resources: [nodes, pods, events, persistentvolumeclaims]
+    verbs: [list]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: lightmon-node }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lightmon-node }
+subjects: [{ kind: ServiceAccount, name: lightmon-node, namespace: lightmon }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: lightmon-cluster }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lightmon-cluster }
+subjects: [{ kind: ServiceAccount, name: lightmon-cluster, namespace: lightmon }]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: lightmon-node, namespace: lightmon }
+spec:
+  selector: { matchLabels: { app: lightmon-node } }
+  template:
+    metadata: { labels: { app: lightmon-node } }
+    spec:
+      serviceAccountName: lightmon-node
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      tolerations: [{ operator: Exists }]
+      containers:
+        - name: agent
+          image: ghcr.io/OWNER/lightmon-agent:latest
+          args: [run]
+          envFrom: [{ secretRef: { name: lightmon-agent } }]
+          env:
+            - { name: LIGHTMON_HOST_ROOT, value: /host }
+            - { name: LIGHTMON_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+            - { name: LIGHTMON_NODE_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            # kubeadm signs kubelet certificates only with `serverTLSBootstrap: true`.
+            # Without that, uncomment this; the kubelet is then not verified.
+            # - { name: LIGHTMON_KUBELET_INSECURE, value: "1" }
+          securityContext:
+            runAsUser: 0
+            seccompProfile: { type: RuntimeDefault }
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: host, mountPath: /host, readOnly: true, mountPropagation: HostToContainer }
+            - { name: state, mountPath: /var/lib/lightmon }
+      volumes:
+        - { name: host, hostPath: { path: / } }
+        # The node keeps its identity here when the pod is replaced.
+        - { name: state, hostPath: { path: /var/lib/lightmon, type: DirectoryOrCreate } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: lightmon-cluster, namespace: lightmon }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 100Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: lightmon-cluster, namespace: lightmon }
+spec:
+  replicas: 1
+  # Two at once would report everything twice.
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: lightmon-cluster } }
+  template:
+    metadata: { labels: { app: lightmon-cluster } }
+    spec:
+      serviceAccountName: lightmon-cluster
+      securityContext: { fsGroup: 10001 }
+      containers:
+        - name: agent
+          image: ghcr.io/OWNER/lightmon-agent:latest
+          args: [cluster]
+          envFrom: [{ secretRef: { name: lightmon-agent } }]
+          env:
+            # How the cluster is called in lightmon.
+            - { name: LIGHTMON_NAME, value: kubernetes }
+          securityContext:
+            runAsUser: 10001
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+            seccompProfile: { type: RuntimeDefault }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 256Mi }
+          volumeMounts: [{ name: state, mountPath: /var/lib/lightmon }]
+      volumes:
+        - { name: state, persistentVolumeClaim: { claimName: lightmon-cluster } }

@@ -1,0 +1,21 @@
+[package]
+name = "lightmon-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+hex = "0.4.3"
+lightmon-protocol = { version = "0.1.0", path = "../protocol" }
+regex = "1.13.2"
+reqwest = { version = "0.13.5", features = ["json"] }
+rustix = { version = "1.1.7", default-features = false, features = ["std", "fs"] }
+serde = "1.0.230"
+serde_json = "1.0.157"
+sysinfo = "0.40.5"
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
+x509-parser = "0.18"

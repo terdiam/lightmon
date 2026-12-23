@@ -1,0 +1,25 @@
+# Copy to /etc/lightmon/agent.toml. Everything is optional; restart the agent after a change.
+# The server cannot change this file or add addresses to it.
+
+# Addresses that should answer. An https one also reports its certificate.
+# User, password and query are used but never sent to the server.
+checks = [
+  # "https://example.com/health",
+]
+
+# nginx: a `stub_status` page. Unset: /nginx_status, /stub_status and /basic_status
+# on 127.0.0.1. An empty list turns it off; the same goes for the two below.
+# nginx = ["http://127.0.0.1:8081/stub_status"]
+
+# Caddy: needs `metrics` in the global options. Unset: port 2019 on 127.0.0.1.
+# caddy = ["http://127.0.0.1:2019/metrics"]
+
+# PHP-FPM: unset, every pool with a `pm.status_path` in /etc/php or /etc/php-fpm.d.
+# php_fpm = ["fcgi:/run/php/php8.4-fpm.sock/status", "fcgi:127.0.0.1:9000/status"]
+
+# Log files, `*` allowed in the file name. Unset: nginx, Apache, Caddy and PHP-FPM in
+# /var/log. The journal and containers are always read. An empty list reads no files.
+# logs = ["/var/log/nginx/*.log", "/srv/app/log/*.log"]
+
+# Least important lines to send: off, error, warning, notice, info or debug.
+# log_level = "info"

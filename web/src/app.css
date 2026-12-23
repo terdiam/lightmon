@@ -1,0 +1,233 @@
+@import 'tailwindcss';
+@import 'uplot/dist/uPlot.min.css';
+
+:root {
+	color-scheme: light dark;
+	--page: light-dark(#f4f4f5, #0f0f11);
+	--surface: light-dark(#ffffff, #18181b);
+	--ink: light-dark(#18181b, #f4f4f5);
+	--muted: light-dark(#52525b, #a1a1aa);
+	--line: light-dark(#e4e4e7, #2c2c31);
+	--accent: light-dark(#1d4ed8, #7aa7f7);
+	--on-accent: light-dark(#ffffff, #0b1220);
+	--danger: light-dark(#b3261e, #ff9d94);
+	--good: light-dark(#186a3b, #6fd39a);
+	--warn: light-dark(#8a5300, #f0b455);
+	/* Validated for colour-blind separation in both modes. */
+	--series-1: light-dark(#2a78d6, #3987e5);
+	--series-2: light-dark(#1baf7a, #199e70);
+	--series-3: light-dark(#eda100, #c98500);
+	/* Host groups (lib/groups.js): at least 4:1 on their own tint in both modes. */
+	--group-gray: light-dark(#52525b, #a1a1aa);
+	--group-blue: light-dark(#1d5fd1, #7aa7f7);
+	--group-teal: light-dark(#0f766e, #4fd1b5);
+	--group-violet: light-dark(#6d3fd4, #b39af7);
+	--group-pink: light-dark(#b8327f, #f28fc4);
+	--group-orange: light-dark(#b4490b, #f7a364);
+	--group-olive: light-dark(#5b6b12, #bccb5a);
+}
+/* Manual choice. Must be in the stylesheet: the build rewrites light-dark() and
+   only follows color-scheme values it can see here. */
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+:root[data-theme='dark'] {
+	color-scheme: dark;
+}
+
+@theme inline {
+	--color-page: var(--page);
+	--color-surface: var(--surface);
+	--color-ink: var(--ink);
+	--color-muted: var(--muted);
+	--color-line: var(--line);
+	--color-accent: var(--accent);
+	--color-on-accent: var(--on-accent);
+	--color-danger: var(--danger);
+	--color-good: var(--good);
+	--color-warn: var(--warn);
+}
+
+body {
+	background: var(--page);
+	color: var(--ink);
+}
+
+@utility card {
+	@apply rounded-xl border border-line bg-surface p-4;
+}
+@utility field {
+	@apply min-h-9 rounded-md border border-line bg-surface px-3 text-sm transition-colors;
+	&:hover:not(:disabled) { border-color: var(--muted); }
+	&:user-invalid { border-color: var(--danger); }
+	&:disabled { cursor: not-allowed; opacity: 0.6; }
+}
+@utility btn {
+	@apply inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium transition-[background-color,border-color,scale];
+	&:hover:not(:disabled) { border-color: var(--muted); }
+	&:active:not(:disabled) { scale: 0.97; }
+	&:disabled { cursor: not-allowed; opacity: 0.5; }
+}
+@utility btn-primary {
+	@apply inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-md border border-transparent bg-accent px-3 text-sm font-medium text-on-accent transition-[filter,scale];
+	&:hover:not(:disabled) { filter: brightness(1.12); }
+	&:active:not(:disabled) { scale: 0.97; }
+	&:disabled { cursor: not-allowed; opacity: 0.5; }
+}
+@utility cell {
+	@apply border-b border-line px-3 py-1.5 text-left align-middle;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* Checkbox and radio: still native inputs, only repainted. */
+input:is([type='checkbox'], [type='radio']) {
+	appearance: none;
+	display: inline-grid;
+	place-content: center;
+	flex: none;
+	width: 1.25rem;
+	height: 1.25rem;
+	border: 1.5px solid var(--muted);
+	border-radius: 0.3rem;
+	background: var(--surface);
+	cursor: pointer;
+	transition: background-color 0.15s, border-color 0.15s;
+}
+input[type='radio'] { border-radius: 50%; }
+input:is([type='checkbox'], [type='radio'])::before {
+	content: '';
+	width: 0.75rem;
+	height: 0.75rem;
+	background: var(--on-accent);
+	clip-path: polygon(12% 50%, 0 64%, 38% 100%, 100% 22%, 86% 10%, 37% 72%);
+	scale: 0;
+	transition: scale 0.15s;
+}
+input[type='radio']::before { border-radius: 50%; clip-path: none; width: 0.5rem; height: 0.5rem; }
+input:is([type='checkbox'], [type='radio']):checked { background: var(--accent); border-color: var(--accent); }
+input:is([type='checkbox'], [type='radio']):checked::before { scale: 1; }
+input:is([type='checkbox'], [type='radio']):disabled { cursor: not-allowed; opacity: 0.5; }
+@media (forced-colors: active) {
+	input:is([type='checkbox'], [type='radio']) { appearance: auto; }
+	input:is([type='checkbox'], [type='radio'])::before { content: none; }
+}
+
+/* Drop-down list in the app's colours where the browser allows it; else the system one. */
+@supports (appearance: base-select) {
+	select.field, select.field::picker(select) { appearance: base-select; }
+	select.field { align-items: center; gap: 0.5rem; }
+	select.field::picker(select) {
+		border: 1px solid var(--line);
+		border-radius: 0.5rem;
+		background: var(--surface);
+		color: var(--ink);
+		padding: 0.25rem;
+		box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+	}
+	select.field option { min-height: 2.5rem; border-radius: 0.35rem; padding: 0.25rem 0.75rem; }
+	select.field option:is(:hover, :focus) { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+}
+
+/* Panel from the right (SidePanel.svelte). */
+.panel {
+	position: fixed;
+	inset: 0 0 0 auto;
+	width: min(34rem, 100vw);
+	max-width: none;
+	height: 100dvh;
+	max-height: none;
+	border-left: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--ink);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.panel::backdrop { background: rgb(0 0 0 / 0.45); overflow: hidden; overscroll-behavior: contain; }
+
+/* Motion: every effect is opt-in, so reduced-motion users get none of it. */
+@media (prefers-reduced-motion: no-preference) {
+	.enter { animation: enter 0.25s ease-out backwards; }
+	.enter-list > * { animation: enter 0.25s ease-out backwards; }
+	.enter-list > :nth-child(2) { animation-delay: 40ms; }
+	.enter-list > :nth-child(3) { animation-delay: 80ms; }
+	.enter-list > :nth-child(4) { animation-delay: 120ms; }
+	.enter-list > :nth-child(n + 5) { animation-delay: 160ms; }
+	.draw { animation: draw 0.7s ease-out backwards; }
+	.grow { transition: width 0.5s ease-out; }
+	@starting-style {
+		.grow { width: 0 !important; }
+	}
+	.pop { transition: opacity 0.15s, translate 0.15s, display 0.15s allow-discrete, overlay 0.15s allow-discrete; }
+	.pop:not(:popover-open) { opacity: 0; translate: 0 -6px; }
+	@starting-style {
+		.pop:popover-open { opacity: 0; translate: 0 -6px; }
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.panel, .panel::backdrop { transition: translate 0.25s ease-out, opacity 0.25s ease-out, display 0.25s allow-discrete, overlay 0.25s allow-discrete; }
+	.panel:not([open]) { translate: 100% 0; }
+	.panel:not([open])::backdrop { opacity: 0; }
+	@starting-style {
+		.panel[open] { translate: 100% 0; }
+		.panel[open]::backdrop { opacity: 0; }
+	}
+}
+@keyframes enter {
+	from { opacity: 0; translate: 0 8px; }
+}
+@keyframes draw {
+	from { clip-path: inset(0 100% 0 0); }
+}
+
+/* Compact by default; fingers get the full 44px. */
+@media (pointer: coarse) {
+	.field, .btn, .btn-primary { min-height: 2.75rem; }
+}
+
+/* Host table columns. Narrow: name, status, menu; meters and facts wrap below.
+   Wide (64rem of list): one line each, aligned under the titles in HostList. */
+.host-row { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1rem; align-items: center; }
+.host-row > .status { grid-column: 2; }
+.host-row > .more { grid-column: 3; grid-row: 1; justify-self: end; }
+.host-row > .history { grid-column: 1 / -1; }
+.host-row.with-menu { --menu: 2rem; }
+.host-row .label { color: var(--muted); }
+@container (min-width: 64rem) {
+	.host-row { grid-template-columns: minmax(11rem, 1.4fr) 6.5rem repeat(3, minmax(6rem, 1fr)) 3.25rem 6.5rem 4.5rem var(--menu,); }
+	.host-row.with-history { grid-template-columns: minmax(10rem, 1.4fr) 6.5rem repeat(3, minmax(5.5rem, 1fr)) 3.25rem 6.5rem 4.5rem minmax(7rem, 1.2fr) var(--menu,); }
+	.host-row > :is(.status, .more, .history) { grid-column: auto; grid-row: auto; }
+	.host-row .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* Data tables: tinted header, roomy rows, a hover band to follow a row across. */
+.data-table thead th { background: color-mix(in oklab, var(--line) 45%, transparent); white-space: nowrap; }
+.data-table tbody tr { transition: background-color 120ms; }
+.data-table tbody tr:hover { background: color-mix(in oklab, var(--accent) 7%, transparent); }
+.data-table tbody tr:last-child > td { border-bottom: 0; }
+.data-table :is(th, td) { padding-block: 0.625rem; }
+.data-table :is(th, td):first-child { padding-left: 1rem; }
+
+/* The buttons of a row stay in view while the rest scrolls sideways. */
+@media (min-width: 48rem) {
+	.data-table.with-actions tr > :last-child:not([colspan]) { position: sticky; right: 0; background: var(--page); }
+	.data-table.with-actions thead tr > :last-child:not([colspan]) { background: color-mix(in oklab, var(--line) 45%, var(--page)); }
+	.data-table.with-actions tbody tr:hover > :last-child:not([colspan]) { background: color-mix(in oklab, var(--accent) 7%, var(--page)); }
+}
+
+/* Columns the reader switched off (Table.svelte). Up to 10 columns. */
+.data-table[data-hide~="1"] tr > :nth-child(1):not([colspan]),
+.data-table[data-hide~="2"] tr > :nth-child(2):not([colspan]),
+.data-table[data-hide~="3"] tr > :nth-child(3):not([colspan]),
+.data-table[data-hide~="4"] tr > :nth-child(4):not([colspan]),
+.data-table[data-hide~="5"] tr > :nth-child(5):not([colspan]),
+.data-table[data-hide~="6"] tr > :nth-child(6):not([colspan]),
+.data-table[data-hide~="7"] tr > :nth-child(7):not([colspan]),
+.data-table[data-hide~="8"] tr > :nth-child(8):not([colspan]),
+.data-table[data-hide~="9"] tr > :nth-child(9):not([colspan]),
+.data-table[data-hide~="10"] tr > :nth-child(10):not([colspan]) {
+	display: none;
+}
