@@ -52,7 +52,7 @@ Local data is separate from Docker's: another database, and the server key in `d
 
 Each [release](https://github.com/terdiam/lightmon/releases) also comes as ready images for
 x86_64 and arm64, `ghcr.io/terdiam/lightmon-server` and `ghcr.io/terdiam/lightmon-agent`. In
-Kubernetes: `deploy/up.sh kubernetes <context> ghcr.io/terdiam 0.1.0`. `deploy/up.sh docker`
+Kubernetes: `deploy/up.sh kubernetes <context> ghcr.io/terdiam 0.2.0`. `deploy/up.sh docker`
 builds its own from the source.
 
 The server speaks plain HTTP; put a TLS reverse proxy or an Ingress in front of it. The

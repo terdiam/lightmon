@@ -2219,7 +2219,7 @@ dependencies = [
 
 [[package]]
 name = "lightmon-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -2239,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "lightmon-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "hpke",
@@ -2252,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "lightmon-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "age",
