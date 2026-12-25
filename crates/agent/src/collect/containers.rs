@@ -30,11 +30,10 @@ impl Engine {
             if !path.exists() || (runtime == "docker" && is_podman(&path)) {
                 return None;
             }
-            let http = reqwest::Client::builder()
+            let builder = reqwest::Client::builder()
                 .unix_socket(path)
-                .timeout(Duration::from_secs(10))
-                .build()
-                .ok()?;
+                .timeout(Duration::from_secs(10));
+            let http = crate::http::build(builder).ok()?;
             Some(Self {
                 runtime,
                 http,

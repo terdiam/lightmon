@@ -398,3 +398,23 @@ manifests in a cluster.
 
 The Rust checks were not run again, as no Rust code changed. Not proven: the page on
 github.com itself, which was not published yet.
+
+## Agent on a host without CA certificates
+
+Debian `stable-slim` containers, arm64, which have none; server of the same day in Docker.
+
+| Check | Result |
+|---|---|
+| Agent of 0.2.0, server at `http://` | does not start: "No CA certificates were loaded from the system" |
+| This agent, server at `http://` | enrolls and sends; warns once in its log and names the package |
+| This agent, server at `https://` | refuses and says to install `ca-certificates` |
+| Containers through the Docker socket | 7 listed, as many as `docker ps -a` |
+| Check of an `http://` address | answers 200 |
+| Check of `https://example.com` | failing: "cannot tell if the certificate is valid"; certificates are never accepted unchecked |
+| The same agent with a CA bundle | no warning, that check answers 200 and shows 59 days left |
+| fmt, clippy 1.101, all Rust tests with a database, `bun test` | pass |
+
+`good_bad_and_absent` failed once on macOS and then passed. It is not from this change: the
+code before it failed 3 of 60 runs in the same way (reset instead of refused).
+
+Not proven: x86_64, and a real minimal server instead of a container.

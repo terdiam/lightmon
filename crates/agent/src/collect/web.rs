@@ -69,13 +69,13 @@ impl WebServers {
         };
         let mut all = pages(Kind::Nginx, &settings.nginx, &NGINX);
         all.extend(pages(Kind::Caddy, &settings.caddy, &CADDY));
+        let builder = reqwest::Client::builder()
+            .timeout(PATIENCE)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none());
         Ok(Self {
             root,
-            http: reqwest::Client::builder()
-                .timeout(PATIENCE)
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            http: crate::http::build(builder)?,
             pages: all,
             php: settings.php_fpm.clone(),
             rates: Rates::default(),

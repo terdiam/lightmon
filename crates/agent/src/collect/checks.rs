@@ -14,7 +14,7 @@ use super::{
     ping::{Ping, connect_ms, ping},
     web::{reason, short},
 };
-use crate::settings::Settings;
+use crate::{http, settings::Settings};
 
 /// Holds what the server asks for.
 pub type Asked = watch::Receiver<Option<Vec<Target>>>;
@@ -53,15 +53,15 @@ pub struct Checks {
 impl Checks {
     pub fn new(settings: &Settings, asked: Asked) -> reqwest::Result<Self> {
         let client = |lax| {
-            Client::builder()
+            let builder = Client::builder()
                 .timeout(PATIENCE)
                 .redirect(reqwest::redirect::Policy::none())
                 // A new connection each time, or an old one hides a new certificate.
                 .pool_max_idle_per_host(0)
                 .user_agent("lightmon-check")
                 .tls_info(true)
-                .tls_danger_accept_invalid_certs(lax)
-                .build()
+                .tls_danger_accept_invalid_certs(lax);
+            http::build(builder)
         };
         Ok(Self {
             urls: settings.checks.clone(),
@@ -128,6 +128,11 @@ impl Http {
                 };
                 let why = match days {
                     Some(days) if days < 0.0 => "certificate has expired".into(),
+                    // It speaks TLS, so the certificate is what `strict` refused.
+                    Some(_) if !http::has_roots() => {
+                        "cannot tell if the certificate is valid: this host has no CA certificates"
+                            .into()
+                    }
                     _ => reason(error),
                 };
                 (Status::Crit, why, days)

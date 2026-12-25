@@ -229,7 +229,8 @@ revoke it. The token itself is shown only when it is made; the server keeps a ha
 <details>
 <summary>What it needs and what it may do</summary>
 
-The binary is static and needs nothing else;
+The binary is static. For `https://` addresses, the server's included, the host needs CA
+certificates (package `ca-certificates`), which minimal images leave out;
 `smartctl`, `nvidia-smi`, `ipmitool`, `zpool` are used when they are there. The agent
 runs as the user `lightmon`. A timer runs `lightmon-agent probe` as root for what only
 root can read (disk health, which program owns a port); it takes no input and has no

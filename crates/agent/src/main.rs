@@ -1,4 +1,5 @@
 mod collect;
+mod http;
 mod queue;
 mod redact;
 mod settings;
@@ -49,12 +50,15 @@ struct Agent {
 
 impl Agent {
     fn new(config: &Config) -> Result<Self> {
+        if !http::has_roots() && !config.server_url.starts_with("http://") {
+            bail!("the server's https:// needs CA certificates: install ca-certificates");
+        }
+        let builder = reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            // A redirect would be a different endpoint than the one sealed for.
+            .redirect(reqwest::redirect::Policy::none());
         Ok(Self {
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(10))
-                // A redirect would be a different endpoint than the one sealed for.
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            http: http::build(builder)?,
             server_url: config.server_url.trim_end_matches('/').into(),
             server_key: key_bytes(&config.server_key)?,
             key: Keypair::from_secret(&hex::decode(&config.private_key)?)?,
