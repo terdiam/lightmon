@@ -18,7 +18,8 @@ try {
 	await until(has('Settings'), 'signed in');
 
 	await goto(`${base}/checks`);
-	const strips = `[...document.querySelectorAll('td [role=img]')]`;
+	// Each check has a second strip that only phones show.
+	const strips = `[...document.querySelectorAll('td [role=img]')].filter((s) => s.checkVisibility())`;
 	await until(`${strips}.some((s) => s.querySelector('.bg-good, .bg-danger, .bg-warn'))`, 'bars with results');
 	await until(`${strips}.every((s) => s.children.length === 30)`, '30 bars for each check');
 	await js(point(`${strips}.flatMap((s) => [...s.children]).find((b) => b.querySelector('.bg-good, .bg-danger, .bg-warn'))`));

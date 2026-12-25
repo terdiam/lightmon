@@ -374,3 +374,15 @@ throwaway database.
 
 Not proven: the pressure tiles (OrbStack's kernel reports no pressure), a real history of
 weeks (the ranges 7d to 1y were only opened).
+
+## Release 0.2.0
+
+| Check | Result |
+|---|---|
+| CI and release workflow on GitHub, tag `v0.2.0` | all jobs passed; release page and packages for both processors |
+| Downloads and images without signing in | checksums fit, both images can be pulled |
+| Published server image with the published agents, arm64 and x86_64 (translated) | both enrolled into the group "Local"; port and ping checks answer; `web/e2e/history.mjs` passes |
+| Server of 0.1.0 replaced by this one, before the tag, same database | data kept, the 0.1.0 agent goes on sending |
+
+Not proven: `install.sh` from the release archive on a real server, the release's Kubernetes
+manifests in a cluster.
