@@ -386,3 +386,15 @@ weeks (the ranges 7d to 1y were only opened).
 
 Not proven: `install.sh` from the release archive on a real server, the release's Kubernetes
 manifests in a cluster.
+
+## README with pictures
+
+| Check | Result |
+|---|---|
+| Pictures | taken from the running UI with example hosts; most figures were written into a throwaway database, the vulnerabilities are real findings in old public images |
+| README rendered by GitHub's API | dark, light and 390 px looked at; every anchor, file and picture resolves |
+| Facts of the old README | a script compared the words of both: none lost but the reworded introduction |
+| Top lists of the overview, now side by side on a line of their own | hosts and host page looked at in 390, 900 and 1360 px, no sideways scroll or console errors; `web/e2e/history.mjs`, `bun test` and `bun run build` pass |
+
+The Rust checks were not run again, as no Rust code changed. Not proven: the page on
+github.com itself, which was not published yet.

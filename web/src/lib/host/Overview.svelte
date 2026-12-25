@@ -64,17 +64,20 @@
 				<Sparkline {values} class="mt-auto h-16! text-accent" />
 			</div>
 		{/each}
-		{#each tops.filter(([, items]) => items.length) as [title, items] (title)}
-			<div class="card min-w-64 flex-[2]">
-				<h3 class="mb-3 text-sm font-medium">{title}</h3>
-				<ol class="space-y-2.5">
-					{#each items as { key, label, value, max, text, href } (key)}
-						<li>
-							{#if href}<a class="block hover:underline" {href}><Meter {label} {value} {max} {text} /></a>{:else}<Meter {label} {value} {max} {text} />{/if}
-						</li>
-					{/each}
-				</ol>
-			</div>
-		{/each}
+		<!-- Side by side on a line of their own, however many trends there are. -->
+		<div class="flex basis-full flex-wrap gap-4 empty:hidden">
+			{#each tops.filter(([, items]) => items.length) as [title, items] (title)}
+				<div class="card min-w-64 flex-1">
+					<h3 class="mb-3 text-sm font-medium">{title}</h3>
+					<ol class="space-y-2.5">
+						{#each items as { key, label, value, max, text, href } (key)}
+							<li>
+								{#if href}<a class="block hover:underline" {href}><Meter {label} {value} {max} {text} /></a>{:else}<Meter {label} {value} {max} {text} />{/if}
+							</li>
+						{/each}
+					</ol>
+				</div>
+			{/each}
+		</div>
 	</section>
 {/if}
