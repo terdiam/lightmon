@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
 
+use super::hosts::{Range, require_visible};
 use super::{Result, User, audit, db_error, fetch_json, valid_name};
 
 #[derive(Deserialize)]
@@ -54,6 +55,68 @@ pub(super) async fn list(db: &PgPool, user: &User) -> Result {
     .bind(user.admin())
     .bind(user.id);
     fetch_json(db, query).await
+}
+
+/// How checks went over time, for all hosts that the user sees or for one: about 30
+/// points `[time, answered, tried, average ms, average loss]` for each check of a host.
+pub(super) async fn history(
+    db: &PgPool,
+    user: &User,
+    host_id: Option<i64>,
+    range: Range,
+) -> Result {
+    if let Some(id) = host_id {
+        require_visible(db, user, id).await?;
+    }
+    macro_rules! query {
+        ($table:literal) => {
+            concat!(
+                "SELECT json_build_object('now', extract(epoch FROM now())::int8, 'series',
+                 (SELECT coalesce(json_agg(t), '[]') FROM (
+                    SELECT host_id, labels->>'check' AS check, labels->>'url' AS url,
+                           json_agg(json_build_array(at, good, tried, ms, loss) ORDER BY at) AS points
+                    FROM (
+                        SELECT s.host_id, s.labels,
+                               extract(epoch FROM time_bucket($3::text::interval, b.time, 'epoch'::timestamptz))::int8 AS at,
+                               sum(b.sum) FILTER (WHERE s.name = 'check_ok') AS good,
+                               (sum(b.count) FILTER (WHERE s.name = 'check_ok'))::int8 AS tried,
+                               sum(b.sum) FILTER (WHERE s.name = 'check_ms')
+                                   / sum(b.count) FILTER (WHERE s.name = 'check_ms') AS ms,
+                               sum(b.sum) FILTER (WHERE s.name = 'check_loss_percent')
+                                   / sum(b.count) FILTER (WHERE s.name = 'check_loss_percent') AS loss
+                        FROM series s
+                        JOIN hosts h ON h.id = s.host_id
+                        JOIN ",
+                $table,
+                " b ON b.series_id = s.id AND b.time > now() - $4::text::interval
+                        WHERE s.name IN ('check_ok', 'check_ms', 'check_loss_percent')
+                          AND ($5::int8 IS NULL OR h.id = $5)
+                          AND ($1 OR h.group_id IN (SELECT group_id FROM user_groups WHERE user_id = $2))
+                        GROUP BY 1, 2, 3
+                    ) buckets
+                    GROUP BY 1, labels
+                 ) t))"
+            )
+        };
+    }
+    const MINUTE: &str = query!("samples_1m");
+    const HOUR: &str = query!("samples_1h");
+    let (sql, step, span) = match range {
+        Range::Hour => (MINUTE, 120, "1 hour"),
+        Range::Day => (MINUTE, 3_600, "1 day"),
+        Range::Week => (HOUR, 6 * 3_600, "7 days"),
+        Range::Month => (HOUR, 86_400, "30 days"),
+        Range::Year => (HOUR, 12 * 86_400, "365 days"),
+    };
+    let query = sqlx::query_scalar(sql)
+        .bind(user.admin())
+        .bind(user.id)
+        .bind(format!("{step} seconds"))
+        .bind(span)
+        .bind(host_id);
+    let mut found = fetch_json(db, query).await?;
+    found["step"] = json!(step);
+    Ok(found)
 }
 
 pub(super) async fn save(db: &PgPool, actor: &User, check: Check) -> Result {

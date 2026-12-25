@@ -117,7 +117,7 @@ pub struct Rates(HashMap<String, f64>);
 impl Rates {
     pub fn per_second(&mut self, key: String, value: f64, seconds: f64) -> Option<f64> {
         let before = self.0.insert(key, value)?;
-        (value >= before).then(|| (value - before) / seconds)
+        (value >= before).then_some((value - before) / seconds)
     }
 }
 

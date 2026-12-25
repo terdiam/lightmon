@@ -180,6 +180,76 @@ async fn checks_reach_their_hosts_and_only_admins_choose_them() {
     let mut stranger = browser();
     assert_eq!(stranger.login(&named("stranger"), PASSWORD).await, 200);
 
+    // Three answers of which two are good, and traffic of two hosts, a few minutes ago.
+    let sample = |minutes: i64, name: &str, label: (&str, String), value: f64| Sample {
+        t_ms: run_id() as i64 / 1_000 - minutes * 60_000,
+        name: name.into(),
+        labels: [(label.0.into(), label.1)].into(),
+        value,
+    };
+    let nic = |name: &str| ("iface", name.to_string());
+    let past = |samples: Vec<Sample>| {
+        json!(IngestRequest {
+            sent_at_us: run_id() as i64,
+            samples,
+            logs: vec![],
+            state: State::default(),
+        })
+    };
+    let of = || ("check", named("past"));
+    let mut samples: Vec<Sample> = [1.0, 1.0, 0.0]
+        .map(|ok| sample(5, "check_ok", of(), ok))
+        .into();
+    for (i, s) in samples.iter_mut().enumerate() {
+        s.t_ms += i as i64;
+    }
+    samples.push(sample(5, "check_ms", of(), 20.0));
+    samples.push(sample(3, "net_rx_bytes_per_second", nic("eth0"), 100.0));
+    samples.push(sample(3, "net_rx_bytes_per_second", nic("lo"), 5_000.0));
+    samples.push(sample(3, "cpu_percent", nic(""), 10.0));
+    post(&inside, INGEST_PATH, past(samples)).await;
+    let samples = vec![
+        sample(3, "net_rx_bytes_per_second", nic("eth0"), 50.0),
+        sample(3, "cpu_percent", nic(""), 30.0),
+    ];
+    post(&second, INGEST_PATH, past(samples)).await;
+
+    let history = |range: &str, host: Option<i64>| json!({ "op": "check_history", "range": range, "host_id": host });
+    for range in ["1h", "24h"] {
+        let (status, seen) = viewer.call(history(range, None)).await;
+        assert_eq!(status, 200);
+        let all = seen["series"].as_array().unwrap();
+        let line = all.iter().find(|s| s["check"] == named("past")).unwrap();
+        let points = line["points"].as_array().unwrap();
+        let total = |i: usize| points.iter().filter_map(|p| p[i].as_f64()).sum::<f64>();
+        assert_eq!((total(1), total(2), total(3)), (2.0, 3.0, 20.0), "{range}");
+        assert_eq!(
+            points[0][0].as_i64().unwrap() % seen["step"].as_i64().unwrap(),
+            0
+        );
+    }
+    for range in ["7d", "30d", "1y"] {
+        assert_eq!(viewer.call(history(range, Some(inside_id))).await.0, 200);
+    }
+    let (_, seen) = stranger.call(history("1h", None)).await;
+    assert_eq!(seen["series"], json!([]));
+    assert_eq!(viewer.call(history("1h", Some(outside_id))).await.0, 404);
+    assert_eq!(viewer.call(history("2h", None)).await.0, 400);
+
+    let overview = |host: Option<i64>| json!({ "op": "overview", "host_id": host });
+    let value = |seen: &Value, name: &str| seen[name][0][1].as_f64();
+    let (_, seen) = viewer.call(overview(None)).await;
+    assert_eq!(
+        value(&seen, "net_rx_bytes_per_second"),
+        Some(150.0),
+        "sum without lo"
+    );
+    assert_eq!(value(&seen, "cpu_percent"), Some(20.0), "average");
+    let (_, seen) = viewer.call(overview(Some(inside_id))).await;
+    assert_eq!(value(&seen, "cpu_percent"), Some(10.0));
+    assert_eq!(stranger.call(overview(None)).await.1, json!({}));
+    assert_eq!(viewer.call(overview(Some(outside_id))).await.0, 404);
+
     let list = json!({ "op": "checks" });
     let (_, seen) = viewer.call(list.clone()).await;
     let seen: Vec<&Value> = seen.as_array().unwrap().iter().collect();

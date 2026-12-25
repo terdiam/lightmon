@@ -1,12 +1,13 @@
 <script>
 	import { page } from '$app/state';
-	import { bytes, rate, uptime, when } from '#lib/format.js';
+	import { bytes, percent, rate, uptime, when } from '#lib/format.js';
 	import { milliseconds } from '#lib/checks.js';
 	import AlertList from '#lib/alerts/AlertList.svelte';
 	import { firing } from '#lib/alerts/store.svelte.js';
 	import Containers from '#lib/host/Containers.svelte';
 	import Hardware from '#lib/host/Hardware.svelte';
 	import Kubernetes from '#lib/host/Kubernetes.svelte';
+	import Overview from '#lib/host/Overview.svelte';
 	import Metrics from '#lib/host/Metrics.svelte';
 	import Security from '#lib/host/Security.svelte';
 	import Services from '#lib/host/Services.svelte';
@@ -59,10 +60,11 @@
 
 	async function load(host_id, at, selected) {
 		try {
-			const [hosts, latest, history] = await Promise.all([
+			const [hosts, latest, history, checked] = await Promise.all([
 				call('hosts'),
 				call('host_state', { host_id }),
-				call('metrics', { host_id, names: TABS[at].names, range: selected })
+				call('metrics', { host_id, names: TABS[at].names, range: selected }),
+				at === 'web' ? call('check_history', { host_id, range: selected }) : null
 			]);
 			if (selected !== range || at !== tab || host_id !== id) return; // a slower, older answer
 			host = hosts.find((h) => h.id === host_id) ?? null;
@@ -70,7 +72,7 @@
 			// The agent of a cluster reports the cluster, and nothing of its machine.
 			if (latest.kubernetes) tab = 'kubernetes';
 			else if (tab === 'kubernetes') tab = 'metrics';
-			metrics = { tab: at, ...history };
+			metrics = { tab: at, checked, ...history };
 			error = '';
 		} catch (e) {
 			error = e.message;
@@ -85,6 +87,14 @@
 	});
 
 	let cluster = $derived(state.kubernetes?.data);
+	const top = (field, max, text) =>
+		(state.processes?.data.top ?? []).toSorted((a, b) => b[field] - a[field]).slice(0, 5)
+			.map((p) => ({ key: p.pid, label: `${p.name} (${p.pid})`, value: p[field], max, text: text(p[field]) }));
+	let tops = $derived([
+		// 100% is one busy thread.
+		['Top processes by CPU', top('cpu_percent', 100 * (state.inventory?.data.cores ?? 1), percent)],
+		['Top processes by memory', top('memory_bytes', host?.memory_total, bytes)]
+	]);
 	const failing = (list) => list.filter((x) => x.status === 'crit' || x.status === 'warn').length;
 	const summary = (list, total = list.length) => (failing(list) ? `${total}, ${failing(list)} with problems` : `${total}`);
 	let facts = $derived(cluster ? [
@@ -137,6 +147,7 @@
 				{:else if metrics.series.length === 0}
 					<p class="card text-muted">No data in this time range.</p>
 				{:else}
+					{#if host.online}<Overview hostId={id} {tops} />{/if}
 					<Metrics {metrics} />
 				{/if}
 			</div>

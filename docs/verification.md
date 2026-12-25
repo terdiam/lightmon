@@ -356,3 +356,21 @@ five minutes.
 Not proven: a Linux server with plain Docker as the machine under "Local" (OrbStack's VM
 only), IPv6 pings to another machine, partial packet loss on a real line (only 0% and 100%),
 100 checks on one host at once, the changed node agent in Kubernetes.
+
+## History of checks, dials and charts on one moment
+
+| Check | Result |
+|---|---|
+| Three agents, checks of a website, an API, a port and a ping; the web server stopped for a minute | bars turn amber for that stretch, 75% uptime, the same as `avg(check_ok)` in the raw samples |
+| `web/e2e/history.mjs` in a browser | 30 bars for each check in all five ranges, a bar says what happened when pointed at, all 9 charts of a host show the same moment (within 10 s) |
+| CPU and memory dials against the raw samples of the same minute | agree |
+| Hosts, Checks and host pages: dark, light, 390 px | looked at; no console errors, no sideways scroll |
+| Scope | a user sees only the hosts of their groups in both; another host answers 404, an unknown range 400 |
+| 200 synthetic hosts, 1000 check results a minute | overview under 0.1 s, a day of check history 0.5 s |
+| clippy 1.101, the version of CI | clean; the commit before this failed there on two lints that 1.100 does not have |
+
+For the pictures, a few minutes of real readings were repeated over the hour before, in a
+throwaway database.
+
+Not proven: the pressure tiles (OrbStack's kernel reports no pressure), a real history of
+weeks (the ranges 7d to 1y were only opened).

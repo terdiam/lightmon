@@ -110,6 +110,9 @@ enum Op {
         new: String,
     },
     Hosts,
+    Overview {
+        host_id: Option<i64>,
+    },
     Metrics {
         host_id: i64,
         names: Vec<String>,
@@ -197,6 +200,10 @@ enum Op {
     AlertSettings,
     SetAlertSettings(alerts::Settings),
     Checks,
+    CheckHistory {
+        host_id: Option<i64>,
+        range: hosts::Range,
+    },
     SaveCheck(checks::Check),
     DeleteCheck {
         id: i64,
@@ -394,6 +401,8 @@ async fn dispatch(app: &App, headers: &HeaderMap, op: Op) -> Result<(Value, Opti
             | Op::SetAvatar { .. }
             | Op::ChangePassword { .. }
             | Op::Hosts
+            | Op::Overview { .. }
+            | Op::CheckHistory { .. }
             | Op::Metrics { .. }
             | Op::Groups
             | Op::Alerts
@@ -463,6 +472,7 @@ async fn dispatch(app: &App, headers: &HeaderMap, op: Op) -> Result<(Value, Opti
             return Ok((json!({}), Some(session::set_cookie(app, "", 0))));
         }
         Op::Hosts => hosts::list(db, &user).await?,
+        Op::Overview { host_id } => hosts::overview(db, &user, host_id).await?,
         Op::Metrics {
             host_id,
             names,
@@ -518,6 +528,7 @@ async fn dispatch(app: &App, headers: &HeaderMap, op: Op) -> Result<(Value, Opti
         Op::AlertSettings => alerts::settings(db).await?,
         Op::SetAlertSettings(settings) => alerts::set_settings(db, &user, settings).await?,
         Op::Checks => checks::list(db, &user).await?,
+        Op::CheckHistory { host_id, range } => checks::history(db, &user, host_id, range).await?,
         Op::SaveCheck(check) => checks::save(db, &user, check).await?,
         Op::DeleteCheck { id } => checks::delete(db, &user, id).await?,
         Op::Backups => backups::status(app).await?,

@@ -146,7 +146,7 @@ fn arrays(root: &Root) -> Vec<RaidArray> {
             let (done, total) = t.split_once('/')?;
             let done: f64 = done.trim().parse().ok()?;
             let total: f64 = total.trim().parse().ok()?;
-            (total > 0.0).then(|| done / total * 100.0)
+            (total > 0.0).then_some(done / total * 100.0)
         });
         let activity = match (action, progress) {
             (Some(action), Some(p)) => format!("{action} {p:.0}%"),

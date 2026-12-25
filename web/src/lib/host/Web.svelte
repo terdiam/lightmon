@@ -1,22 +1,27 @@
 <script>
 	// nginx, Caddy, PHP-FPM, and addresses that should answer.
-	import { KINDS, checkState, daysLeft, milliseconds as ms } from '#lib/checks.js';
+	import { KINDS, checkState, daysLeft, milliseconds as ms, timeline, uptimePercent } from '#lib/checks.js';
 	import { percent } from '#lib/format.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import Chart from '#lib/ui/Chart.svelte';
+	import Timeline from '#lib/ui/Timeline.svelte';
 	import Table from '#lib/ui/Table.svelte';
 
 	/** `state` is the answer of `host_state`; `metrics` that of `metrics`. */
 	let { state, metrics } = $props();
 
 	let servers = $derived(state.web?.data ?? []);
-	let checks = $derived(state.checks?.data ?? []);
+	// Checks of the dashboard are known by `check`, those of the agent's own file by `url`.
+	const pastOf = (c) => metrics.checked.series.find((s) => (c.id ? s.check : s.url) === c.name)?.points;
+	let checks = $derived((state.checks?.data ?? []).map((c) => ({ ...c, past: timeline(metrics.checked, pastOf(c)) })));
 
 	const SERVER = { ok: 'Running', warn: 'No figures', crit: 'Overloaded' };
 	const CHECKS = [
 		{ label: 'Check', value: (r) => `${r.name} ${r.address ?? ''}` },
 		{ label: 'State', value: (r) => checkState(r)[1], filter: true },
+		{ label: 'History', value: (r) => r.past.uptime },
+		{ label: 'Uptime', value: (r) => r.past.uptime },
 		{ label: 'Type', value: (r) => KINDS[r.kind] ?? KINDS.http, filter: true },
 		{ label: 'Time', value: (r) => r.ms },
 		{ label: 'Lost', value: (r) => r.loss_percent },
@@ -55,8 +60,11 @@
 				<td class="cell max-w-80">
 					<span class="block truncate font-medium" title={c.name}>{c.name}</span>
 					{#if c.address && c.address !== c.name}<span class="block truncate text-xs text-muted" title={c.address}>{c.address}</span>{/if}
+					<div class="mt-2 sm:hidden"><Timeline label={c.name} bars={c.past.bars} now={c.past.now} /></div>
 				</td>
 				<td class="cell"><Badge status={state[0]} label={state[1]} /></td>
+				<td class="cell"><Timeline label={c.name} bars={c.past.bars} now={c.past.now} /></td>
+				<td class="cell tabular-nums">{uptimePercent(c.past.uptime)}</td>
 				<td class="cell">{KINDS[c.kind] ?? KINDS.http}</td>
 				<td class="cell tabular-nums">{ms(c.ms)}</td>
 				<td class="cell tabular-nums">{percent(c.loss_percent)}</td>

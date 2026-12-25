@@ -84,7 +84,8 @@
 			width,
 			height: 190,
 			legend: { show: false },
-			cursor: { y: false, points: { size: 8 } },
+			// One moment on every chart of the page, to see what else moved with it.
+			cursor: { y: false, points: { size: 8 }, sync: { key: 'time', scales: ['x', null] } },
 			scales: { y: { range: (_u, _min, top) => [0, max ?? Math.max(top * 1.1, 1)] } },
 			axes: [
 				{ ...axis, grid: { show: false }, space: 72, values: (_u, ticks) => ticks.map(clock) },

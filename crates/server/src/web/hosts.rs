@@ -262,6 +262,43 @@ pub(super) async fn state(db: &PgPool, user: &User, host_id: i64) -> Result {
     fetch_json(db, query).await
 }
 
+/// The last hour in a few lines, `{name: [[time, value]]}`: one host, or all that the
+/// user sees. Traffic is added up, the rest is the average of the hosts.
+pub(super) async fn overview(db: &PgPool, user: &User, host_id: Option<i64>) -> Result {
+    if let Some(id) = host_id {
+        require_visible(db, user, id).await?;
+    }
+    let query = sqlx::query_scalar(
+        "SELECT coalesce(json_object_agg(name, points), '{}') FROM (
+            SELECT name, json_agg(json_build_array(extract(epoch FROM time)::int8, value) ORDER BY time) AS points
+            FROM (
+                SELECT s.name, b.time,
+                       CASE WHEN s.name LIKE '%_per_second' THEN sum(b.sum / b.count)
+                            ELSE avg(b.sum / b.count) END AS value
+                FROM series s
+                JOIN hosts h ON h.id = s.host_id
+                JOIN samples_1m b ON b.series_id = s.id
+                WHERE b.time > now() - interval '1 hour'
+                  -- Not every host has reported in the minute that is still running.
+                  AND b.time < time_bucket('1 minute', now())
+                  AND s.name IN ('cpu_percent', 'memory_percent', 'load_1',
+                                 'pressure_cpu_percent', 'pressure_memory_percent', 'pressure_io_percent',
+                                 'net_rx_bytes_per_second', 'net_tx_bytes_per_second',
+                                 'disk_io_read_bytes_per_second', 'disk_io_write_bytes_per_second')
+                  AND s.labels->>'iface' IS DISTINCT FROM 'lo'
+                  AND ($3::int8 IS NULL OR h.id = $3)
+                  AND ($1 OR h.group_id IN (SELECT group_id FROM user_groups WHERE user_id = $2))
+                GROUP BY s.name, b.time
+            ) minutes
+            GROUP BY name
+         ) t",
+    )
+    .bind(user.admin())
+    .bind(user.id)
+    .bind(host_id);
+    fetch_json(db, query).await
+}
+
 pub(super) async fn metrics(
     db: &PgPool,
     user: &User,

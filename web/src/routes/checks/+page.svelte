@@ -1,6 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
-	import { KINDS, checkState, daysLeft, milliseconds } from '#lib/checks.js';
+	import { KINDS, checkState, daysLeft, milliseconds, timeline, uptimePercent } from '#lib/checks.js';
 	import { percent } from '#lib/format.js';
 	import { call, isAdmin } from '#lib/session.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -8,9 +8,11 @@
 	import Field from '#lib/ui/Field.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import RadioGroup from '#lib/ui/RadioGroup.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import Table from '#lib/ui/Table.svelte';
+	import Timeline from '#lib/ui/Timeline.svelte';
 
 	const CHOICES = [
 		{ value: 'http', label: 'HTTP or HTTPS', hint: 'A website or an API answers without an error. Watches the certificate too.', icon: 'globe' },
@@ -24,14 +26,17 @@
 	};
 
 	let checks = $state(null);
+	let history = $state(null);
+	let range = $state('1h');
 	let hosts = $state([]);
 	let groups = $state([]);
 	let form = $state(null);
 	let status = $state('');
 	let problem = $state('');
 
+	const pastOf = (check, { host_id }) => history.series.find((s) => s.host_id === host_id && s.check === check.name)?.points;
 	// One row for each host that checks an address.
-	let rows = $derived((checks ?? []).flatMap((check) => (check.results.length ? check.results : [{}]).map((result) => ({ check, ...result }))));
+	let rows = $derived((history ? (checks ?? []) : []).flatMap((check) => (check.results.length ? check.results : [{}]).map((result) => ({ check, ...result, past: timeline(history, pastOf(check, result)) }))));
 	let failing = $derived(rows.filter((r) => r.online && r.status === 'crit').length);
 	let scopes = $derived([
 		['all', 'All hosts'],
@@ -43,6 +48,8 @@
 	const COLUMNS = [
 		{ label: 'Check', value: (r) => `${r.check.name} ${r.check.address}` },
 		{ label: 'State', value: (r) => shown(r)[1], filter: true },
+		{ label: 'History', value: (r) => r.past.uptime },
+		{ label: 'Uptime', value: (r) => r.past.uptime },
 		{ label: 'Checked from', value: (r) => r.host ?? '–', filter: true },
 		{ label: 'Type', value: (r) => KINDS[r.check.kind], filter: true },
 		{ label: 'Time', value: (r) => r.ms },
@@ -62,6 +69,15 @@
 		if (isAdmin()) Promise.all([call('hosts'), call('groups')]).then(([h, g]) => ((hosts = h), (groups = g)), (e) => (problem = e.message));
 		const timer = setInterval(refresh, 10_000);
 		return () => clearInterval(timer);
+	});
+
+	$effect(() => {
+		const selected = range;
+		let gone = false;
+		const refresh = () => call('check_history', { range: selected, host_id: null }).then((found) => gone || (history = found), (e) => (problem = e.message));
+		refresh();
+		const timer = setInterval(refresh, 60_000);
+		return () => ((gone = true), clearInterval(timer));
 	});
 
 	const add = () => (form = { id: null, kind: 'http', name: '', address: '', scope: 'all' });
@@ -102,9 +118,11 @@
 	subtitle={rows.length && failing ? `${failing} failing` : 'Websites, APIs, ports and machines that your hosts try to reach every minute.'}
 	{status}
 	{problem}
-/>
+>
+	<Segmented label="Time range" options={['1h', '24h', '7d', '30d', '1y']} bind:value={range} />
+</PageHeader>
 
-{#if checks}
+{#if checks && history}
 	<Table label="Checks" columns={isAdmin() ? [...COLUMNS, { label: 'Actions' }] : COLUMNS} {rows} sort={{ key: 'Check', down: false }} empty={checks.length ? undefined : 'Nothing is checked yet.'}>
 		{#snippet actions()}{#if isAdmin()}<Button variant="primary" icon="plus" onclick={add}>Add check</Button>{/if}{/snippet}
 		{#snippet row(r)}
@@ -112,8 +130,12 @@
 			<td class="cell max-w-80 min-w-48">
 				<span class="block truncate font-medium" title={r.check.name}>{r.check.name}</span>
 				{#if r.check.name !== r.check.address}<span class="block truncate text-xs text-muted" title={r.check.address}>{r.check.address}</span>{/if}
+				<!-- Its column is out of sight on a phone. -->
+				<div class="mt-2 sm:hidden"><Timeline label={r.check.name} bars={r.past.bars} now={r.past.now} /></div>
 			</td>
 			<td class="cell"><Badge status={state[0]} label={state[1]} /></td>
+			<td class="cell"><Timeline label="{r.check.name} from {r.host ?? 'no host'}" bars={r.past.bars} now={r.past.now} /></td>
+			<td class="cell tabular-nums">{uptimePercent(r.past.uptime)}</td>
 			<td class="cell">{#if r.host_id}<a class="hover:underline" href="/host/{r.host_id}#web">{r.host}</a>{:else}–{/if}</td>
 			<td class="cell">{KINDS[r.check.kind]}</td>
 			<td class="cell tabular-nums">{milliseconds(r.ms)}</td>

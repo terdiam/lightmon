@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
-	import { when } from '#lib/format.js';
+	import { percent, when } from '#lib/format.js';
+	import Overview from '#lib/host/Overview.svelte';
 	import HostList from '#lib/ui/HostList.svelte';
 	import HostUnit from '#lib/ui/HostUnit.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
@@ -9,6 +10,14 @@
 	let hosts = $state(null);
 	let groups = $state([]);
 	let error = $state('');
+
+	const top = (share) =>
+		(hosts ?? []).filter((h) => h.online && share(h) != null).sort((a, b) => share(b) - share(a)).slice(0, 5)
+			.map((h) => ({ key: h.id, label: h.name, value: share(h), text: percent(share(h)), href: `/host/${h.id}` }));
+	let tops = $derived([
+		['Top hosts by CPU', top((h) => h.cpu)],
+		['Top hosts by memory', top((h) => (h.memory_total ? (h.memory_used / h.memory_total) * 100 : null))]
+	]);
 
 	async function load() {
 		try {
@@ -45,6 +54,7 @@
 		{#if isAdmin()}<a class="text-accent hover:underline" href="/settings/tokens">Create a token to add one.</a>{:else}Ask an admin to give you a host group.{/if}
 	</p>
 {:else if hosts}
+	<Overview {tops} />
 	<HostList menu={isAdmin()}>
 		{#each hosts as host (host.id)}
 			{#snippet actions()}
