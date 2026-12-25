@@ -12,6 +12,7 @@ use hpke::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+pub mod check;
 pub mod state;
 pub mod version;
 
@@ -66,7 +67,11 @@ pub struct Sample {
 }
 
 #[derive(Serialize, Deserialize, Debug, Default)]
-pub struct Ack {}
+pub struct Ack {
+    /// What this host should check, all of it. `None`: the server did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<Vec<check::Target>>,
+}
 
 #[derive(Debug)]
 pub struct Error(pub &'static str);
@@ -285,7 +290,8 @@ mod tests {
             open_request::<IngestRequest>(&server, INGEST_PATH, &wire).unwrap();
         assert_eq!(sender, agent.public());
         assert_eq!(got.samples[0].name, "very_secret_metric");
-        key.open::<Ack>(&reply.seal(&Ack {}).unwrap()).unwrap();
+        key.open::<Ack>(&reply.seal(&Ack::default()).unwrap())
+            .unwrap();
     }
 
     #[test]

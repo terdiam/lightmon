@@ -20,11 +20,17 @@ Open <http://localhost:8080> and sign in. The first run writes the files below f
 `.env.example` next to each, with a random database password; later runs leave them alone.
 `deploy/up.sh env` only writes them. Git and Docker images leave `.env` files out.
 
+The machine it runs on is the first host, in the group "Local": an agent in a container reads
+its files, processes and network, all read-only and without being root. It gets no access to
+Docker's socket, as that would be as good as root, so containers and systemd services are not
+listed; for those, [install the agent](#install-the-agent) on the machine instead. On a Mac
+this is Docker's Linux VM, not macOS.
+
 | File | For |
 | --- | --- |
 | `deploy/db/.env` | database: password and name |
 | `crates/server/.env` | server: database address, public address, single sign-on |
-| `crates/agent/.env` | agent: server address, server key, token |
+| `crates/agent/.env` | agent in Kubernetes or with cargo: server address, server key, token |
 | `web/.env` | only `bun run dev`: where the server is |
 
 Values are taken as they are: no quotes, no comments after a value. The database password
@@ -38,10 +44,10 @@ it in the database (`ALTER USER postgres PASSWORD ...`) and in both files.
 | Local, with cargo | `deploy/up.sh local`; first admin: `deploy/up.sh local create-admin admin` |
 | Agent, with cargo | `deploy/up.sh agent` |
 
-Run the command again after changing a `.env` file. To add the agent, create a token under
-Settings, Tokens (for a Kubernetes cluster if it runs in one), put it and the server key into
-`crates/agent/.env`, and run the command again. Docker's agent is for testing: it sees its
-container, not the host. In Kubernetes there is one per node and one for the cluster.
+Run the command again after changing a `.env` file. For agents in Kubernetes, or one with
+cargo, create a token under Settings, Tokens (for a Kubernetes cluster if it runs in one), put
+it and the server key into `crates/agent/.env`, and run the command again. In Kubernetes there
+is one per node and one for the cluster.
 Local data is separate from Docker's: another database, and the server key in `data/`.
 
 Each [release](https://github.com/terdiam/lightmon/releases) also comes as ready images for
@@ -84,7 +90,7 @@ as good as root on that host.
 To update, update the server first, then run the command again with only the server's
 address after `--`. To remove the agent: `systemctl disable --now lightmon-agent lightmon-probe.timer`, then
 delete `/usr/local/bin/lightmon-agent`, `/etc/systemd/system/lightmon-*`,
-`/etc/lightmon` and `/var/lib/lightmon`.
+`/etc/lightmon`, `/etc/sysctl.d/10-lightmon-ping.conf` and `/var/lib/lightmon`.
 
 ## Security
 
@@ -95,6 +101,10 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
   agent's key. Replays and requests more than 5 minutes off are rejected, so
   keep NTP running.
 - The agent opens no ports and runs no commands sent by the server.
+- Admins can have hosts connect to addresses of their choice ([Checks](#checks)), also ones
+  that only those hosts reach. The server learns whether one answers, how fast and with which
+  status or error, never what it says. `remote_checks = false` in a host's `agent.toml`
+  refuses that.
 - Keep a copy of the server key (`LIGHTMON_KEY_FILE`) away from the server. Without
   it every agent has to enroll again, and channel secrets, the S3 secret and
   authenticator apps have to be set up again. Key rotation is not implemented yet.
@@ -151,7 +161,27 @@ terminates TLS and logs bodies cannot read them. It does not stop one that can
 and the session cookie is an ordinary HTTP header. TLS remains what protects you.
 The page needs `https://` or `localhost`.
 
-## Web servers, PHP and address checks
+## Checks
+
+Under Checks, an admin adds addresses and says which hosts try them, once a minute: all, a
+group, or one. A host connects by itself, so an address can be one that only it reaches, such
+as `127.0.0.1:5432`.
+
+| Type | Address | Good when |
+| --- | --- | --- |
+| HTTP or HTTPS | `https://example.com/health` | the answer is below 400 and the certificate valid; redirects are not followed |
+| TCP port | `127.0.0.1:5432` | it accepts a connection |
+| Ping | `192.168.1.1` | it replies; shows the average time and the share of 5 pings lost |
+
+There are rules for an address that does not answer, a certificate that ends soon and lost
+pings; others can watch the response time. Every host also measures how long it takes to
+connect to the lightmon server (or the proxy in front of it), without any setup.
+Agents of release 0.1.0 do neither: their checks stay at "Waiting" until you update them.
+
+The kernel may forbid ordinary users to ping. `install.sh` allows it for the agent's group
+only; elsewhere the check says so, and `net.ipv4.ping_group_range` is what to set.
+
+## Web servers and PHP
 
 nginx, Caddy and PHP-FPM are found by themselves once they offer figures:
 
@@ -162,9 +192,8 @@ nginx, Caddy and PHP-FPM are found by themselves once they offer figures:
   the status page has to wait for a free process like any other request. The page need
   not be open in the web server.
 
-Other places, and addresses that should answer, go into `/etc/lightmon/agent.toml`; see
-[deploy/agent.toml](deploy/agent.toml). An address is checked every minute: any answer
-below 400 is good, redirects are not followed.
+Other places go into `/etc/lightmon/agent.toml`; see [deploy/agent.toml](deploy/agent.toml).
+Addresses to check can be there too, for instance one with a password: that stays on the host.
 
 ## Logs
 

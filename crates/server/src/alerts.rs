@@ -40,6 +40,10 @@ const FIND: &str = "WITH scoped AS (
             WHERE series_id = s.id AND time > now() - interval '5 minutes'
             ORDER BY time DESC LIMIT 1) v
         WHERE r.online
+          -- The last answer of a check that was deleted or renamed says nothing any more.
+          AND (r.metric NOT IN ('check_ok', 'check_ms', 'check_loss_percent', 'certificate_days')
+               OR NOT s.labels ? 'check'
+               OR EXISTS (SELECT 1 FROM checks c WHERE c.name = s.labels->>'check'))
           AND CASE r.op WHEN 'above' THEN v.value > r.threshold ELSE v.value < r.threshold END
         UNION ALL
         SELECT r.id, r.host, r.name, r.note, r.severity, 'offline', '{}',

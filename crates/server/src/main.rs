@@ -93,7 +93,7 @@ async fn main() -> Result<()> {
     }
     if !["serve", "token", "cluster-token", "create-admin"].contains(&command.as_str()) {
         bail!(
-            "usage: lightmon-server [serve|token|cluster-token|pubkey|create-admin <username>|restore <file> <key file>]"
+            "usage: lightmon-server [serve|token [group]|cluster-token|pubkey|create-admin <username>|restore <file> <key file>]"
         );
     }
 
@@ -105,7 +105,11 @@ async fn main() -> Result<()> {
 
     if command == "token" || command == "cluster-token" {
         let cluster = command == "cluster-token";
-        println!("{}", lightmon_server::create_token(&db, cluster).await?);
+        let token = match env::args().nth(2) {
+            Some(group) if !cluster => lightmon_server::create_group_token(&db, &group).await?,
+            _ => lightmon_server::create_token(&db, cluster).await?,
+        };
+        println!("{token}");
         return Ok(());
     }
 

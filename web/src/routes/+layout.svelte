@@ -43,6 +43,7 @@
 		[
 			{ href: '/', label: 'Hosts', icon: 'server', group: 'Monitor' },
 			{ href: '/alerts', label: 'Alerts', icon: 'bell', group: 'Monitor', badge: waiting().length },
+			{ href: '/checks', label: 'Checks', icon: 'globe', group: 'Monitor' },
 			{ href: '/anomalies', label: 'Anomalies', icon: 'anomaly', group: 'Monitor' },
 			{ href: '/security', label: 'Security', icon: 'shield', group: 'Monitor' },
 			{ href: '/logs', label: 'Logs', icon: 'logs', group: 'Monitor' },

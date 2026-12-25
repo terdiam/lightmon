@@ -15,6 +15,8 @@ export const METRICS = {
 	check_ok: okay('Address does not answer', 'Web'),
 	certificate_days: { name: 'Certificate days left', group: 'Web', unit: 'days', above: false, threshold: 14, minutes: 0 },
 	check_ms: { name: 'Response time', group: 'Web', unit: 'ms', above: true, threshold: 2000, minutes: 5 },
+	check_loss_percent: { ...share('Pings lost', 'Web'), threshold: 20 },
+	server_latency_ms: { name: 'Latency to the lightmon server', group: 'Health', unit: 'ms', above: true, threshold: 500, minutes: 5 },
 	caddy_upstream_ok: okay('Caddy upstream down', 'Web'),
 	caddy_errors_per_second: { name: 'Caddy errors', group: 'Web', unit: '/s', above: true, threshold: 1, minutes: 5 },
 	php_fpm_ok: okay('PHP pool does not answer', 'Web'),

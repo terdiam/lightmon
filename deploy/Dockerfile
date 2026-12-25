@@ -47,5 +47,7 @@ ENTRYPOINT ["lightmon-server"]
 FROM alpine:3 AS agent
 COPY --from=build /src/target/release/lightmon-agent /usr/local/bin/
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates && adduser -D -u 10001 lightmon && install -d -o lightmon /var/lib/lightmon
+# Lets it ping where the kernel does not let every user, if the container may (NET_RAW).
+RUN apk add --no-cache --virtual setcap libcap-setcap && setcap cap_net_raw+p /usr/local/bin/lightmon-agent && apk del setcap
 USER lightmon
 ENTRYPOINT ["lightmon-agent"]

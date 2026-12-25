@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts lightmon with the .env file of each service.
 #   up.sh env                                        write the .env files that are missing
-#   up.sh docker                                     database and server, agent once it has a token
+#   up.sh docker                                     database, server, and an agent for this machine
 #   up.sh kubernetes <context> <images> [version]    the same; images such as ghcr.io/owner
 #   up.sh local [server arguments]                   server with cargo, database in Docker
 #   up.sh agent                                      agent with cargo
@@ -48,8 +48,16 @@ write_env
 
 case $mode in
 docker)
-	[ -z "$(value $agent LIGHTMON_ENROLL_TOKEN)" ] || export COMPOSE_PROFILES=agent
-	docker compose -f deploy/docker-compose.yml up -d --build
+	compose() { docker compose -f deploy/docker-compose.yml "$@"; }
+	compose build
+	compose up -d --wait db server
+	# Once: this machine becomes a host in the group "Local".
+	if ! compose run --rm -T --no-deps --entrypoint test agent -f /var/lib/lightmon/agent.json; then
+		key=$(compose exec -T server lightmon-server pubkey)
+		token=$(compose exec -T server lightmon-server token Local)
+		compose run --rm -T --no-deps agent enroll http://127.0.0.1:8080 "$key" "$token"
+	fi
+	compose up -d
 	echo "First start? docker compose -f deploy/docker-compose.yml exec server lightmon-server create-admin admin"
 	;;
 kubernetes)

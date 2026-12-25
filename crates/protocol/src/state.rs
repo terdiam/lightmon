@@ -203,11 +203,18 @@ pub struct WebServer {
 
 /// An address that should answer.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default)]
 pub struct Check {
+    /// Of the server's list; `None` for one from the host's own `agent.toml`.
+    pub id: Option<i64>,
     pub name: String,
+    pub kind: Option<crate::check::Kind>,
+    pub address: String,
     pub status: Status,
     pub detail: String,
+    /// Time to answer; the average for pings.
     pub ms: Option<f64>,
+    pub loss_percent: Option<f64>,
     pub certificate_days: Option<f64>,
 }
 

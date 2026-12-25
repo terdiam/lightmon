@@ -1,12 +1,12 @@
 //! `/etc/lightmon/agent.toml`, all of it optional. Only an admin of the host can
-//! change it: the server has no say in what an agent opens.
+//! change it. The server may ask for checks of addresses, unless this says no.
 
 use std::{env, fs, io::ErrorKind};
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
-#[derive(Deserialize, Default, Debug, PartialEq)]
+#[derive(Deserialize, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Addresses of nginx `stub_status`. Unset: the usual ones are tried.
@@ -18,10 +18,26 @@ pub struct Settings {
     pub php_fpm: Option<Vec<String>>,
     /// Addresses that should answer, with a valid certificate if `https://`.
     pub checks: Vec<String>,
+    /// Also check the addresses that admins of the server choose.
+    pub remote_checks: bool,
     /// Log files, with `*` allowed in the file name. Unset: those of web servers.
     pub logs: Option<Vec<String>>,
     /// Least important level to send.
     pub log_level: LogLevel,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            nginx: None,
+            caddy: None,
+            php_fpm: None,
+            checks: Vec::new(),
+            remote_checks: true,
+            logs: None,
+            log_level: LogLevel::default(),
+        }
+    }
 }
 
 #[derive(Deserialize, Default, Debug, PartialEq, Clone, Copy)]
@@ -81,11 +97,13 @@ mod tests {
             nginx = []
             php_fpm = ["fcgi:/run/php/fpm.sock/status", "http://127.0.0.1/fpm"]
             checks = ["https://example.com/"]
+            remote_checks = false
         "#;
         let settings = Settings::parse(text).unwrap();
         assert_eq!(settings.nginx, Some(vec![]));
         assert_eq!(settings.caddy, None);
         assert_eq!(settings.checks.len(), 1);
+        assert!(!settings.remote_checks);
         for bad in [
             r#"checks = ["file:///etc/passwd"]"#,
             r#"php_fpm = ["/run/php.sock"]"#,

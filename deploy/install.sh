@@ -18,6 +18,16 @@ id lightmon >/dev/null 2>&1 || useradd --system --user-group --home-dir $state -
 for group in systemd-journal adm; do
 	if getent group $group >/dev/null; then usermod -aG $group lightmon; fi
 done
+# To ping: nobody may by default, so let this one group. The number keeps it from
+# overruling a distribution that allows more.
+ping=/proc/sys/net/ipv4/ping_group_range
+# Not `read`: dash asks for one byte at a time, which files in /proc/sys do not answer.
+range=$(cat $ping 2>/dev/null || echo 0 0)
+if [ "${range%%[!0-9]*}" -gt "${range##*[!0-9]}" ]; then
+	group=$(id -g lightmon)
+	echo "net.ipv4.ping_group_range = $group $group" >/etc/sysctl.d/10-lightmon-ping.conf
+	echo "$group $group" >$ping || echo "install: the agent cannot ping on this host" >&2
+fi
 install -d -o lightmon -g lightmon -m 700 $state
 install -d /etc/lightmon
 [ -f /etc/lightmon/agent.toml ] || install -m 644 agent.toml /etc/lightmon/

@@ -2,6 +2,7 @@
 	import { bytes, number, percent, rate } from '#lib/format.js';
 	import Card from '#lib/ui/Card.svelte';
 	import Chart from '#lib/ui/Chart.svelte';
+	import { milliseconds } from '#lib/checks.js';
 	import Meter from '#lib/ui/Meter.svelte';
 
 	let { metrics } = $props();
@@ -89,6 +90,9 @@
 			]}
 		/>
 	{/each}
+	{#if series('server_latency_ms').length}
+		<Chart title="Latency to lightmon" subtitle="Time to connect from this host to the lightmon server" step={metrics.step} format={milliseconds} lines={[line('server_latency_ms', 'Latency')]} />
+	{/if}
 	{#if devices.length}
 		<Chart
 			title="Disk latency"

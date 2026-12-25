@@ -13,11 +13,12 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use lightmon_protocol::{
-    Ack, ENROLL_PATH, EnrollRequest, INGEST_PATH, IngestRequest, Keypair, seal_request,
-    state::State,
+    Ack, ENROLL_PATH, EnrollRequest, INGEST_PATH, IngestRequest, Keypair, check::Target,
+    seal_request, state::State,
 };
 use serde::{Deserialize, Serialize};
 use sysinfo::System;
+use tokio::sync::watch;
 use tracing_subscriber::{
     Layer,
     filter::{LevelFilter, Targets},
@@ -42,6 +43,8 @@ struct Agent {
     server_key: [u8; 32],
     key: Keypair,
     last_seq: i64,
+    /// What the server wants checked, for the collectors.
+    asked: watch::Sender<Option<Vec<Target>>>,
 }
 
 impl Agent {
@@ -56,6 +59,7 @@ impl Agent {
             server_key: key_bytes(&config.server_key)?,
             key: Keypair::from_secret(&hex::decode(&config.private_key)?)?,
             last_seq: 0,
+            asked: watch::Sender::new(None),
         })
     }
 
@@ -78,8 +82,16 @@ impl Agent {
             .await?;
         let status = response.status().as_u16();
         if status == 200 {
-            key.open::<Ack>(&response.bytes().await?)
+            let ack = key
+                .open::<Ack>(&response.bytes().await?)
                 .context("response is not from the pinned server")?;
+            if ack.checks.is_some() {
+                self.asked.send_if_modified(|now| {
+                    let new = *now != ack.checks;
+                    *now = ack.checks;
+                    new
+                });
+            }
         }
         Ok(status)
     }
@@ -121,17 +133,20 @@ fn key_bytes(hex_key: &str) -> Result<[u8; 32]> {
         .context("server key must be 64 hex characters")
 }
 
-fn check_url(url: &str) -> Result<()> {
+/// Where to connect to, if it is safe.
+fn check_url(url: &str) -> Result<collect::ServerLatency> {
     let insecure = env::var("LIGHTMON_INSECURE_HTTP").is_ok_and(|v| v == "1");
     let parsed = reqwest::Url::parse(url).context("the server URL is not a URL")?;
     // Nobody listens in on the way to this machine itself.
     let here = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    match parsed.scheme() {
-        "https" => return Ok(()),
-        "http" if insecure || here => return Ok(()),
-        _ => {}
+    if !(parsed.scheme() == "https" || parsed.scheme() == "http" && (insecure || here)) {
+        bail!("server URL must be https:// (LIGHTMON_INSECURE_HTTP=1 allows http for testing)")
     }
-    bail!("server URL must be https:// (LIGHTMON_INSECURE_HTTP=1 allows http for testing)")
+    let host = parsed.host_str().context("the server URL has no host")?;
+    Ok(collect::ServerLatency {
+        host: host.trim_matches(['[', ']']).into(),
+        port: parsed.port_or_known_default().unwrap_or(443),
+    })
 }
 
 async fn enroll(
@@ -211,12 +226,18 @@ async fn run(path: &Path, state: &Path, cluster: bool) -> Result<()> {
     let config: Config = serde_json::from_slice(
         &fs::read(path).with_context(|| format!("not enrolled: {}", path.display()))?,
     )?;
-    check_url(&config.server_url)?;
+    let server = check_url(&config.server_url)?;
     let mut agent = Agent::new(&config)?;
     let queue = queue::Queue::open(state.join("queue"))?;
     let mut collectors = match cluster {
         true => collect::Collectors::cluster(state)?,
-        false => collect::Collectors::new(root(), &settings::Settings::load()?, state)?,
+        false => collect::Collectors::new(
+            root(),
+            &settings::Settings::load()?,
+            state,
+            server,
+            agent.asked.subscribe(),
+        )?,
     };
     let mut latest = State::default();
     let mut ticks = tokio::time::interval(INTERVAL);

@@ -23,7 +23,10 @@ use axum::{
 };
 use lightmon_protocol::{
     Ack, ENROLL_PATH, EnrollRequest, INGEST_PATH, IngestRequest, Keypair, LogLine, ResponseKey,
-    Sample, WEB_PATH, open_request, state::State as HostState,
+    Sample, WEB_PATH,
+    check::{Kind, Target},
+    open_request,
+    state::State as HostState,
 };
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -197,6 +200,24 @@ pub async fn create_token(db: &PgPool, cluster: bool) -> sqlx::Result<String> {
     insert_token(db, &token, "cli").await
 }
 
+/// For one host within an hour, into this group. The group is made if it is not there.
+pub async fn create_group_token(db: &PgPool, group: &str) -> anyhow::Result<String> {
+    let group = web::valid_name(group).map_err(|_| anyhow::anyhow!("not a group name"))?;
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO host_groups (name, icon) VALUES ($1, 'home')
+         ON CONFLICT (name) DO UPDATE SET name = excluded.name RETURNING id",
+    )
+    .bind(group)
+    .fetch_one(db)
+    .await?;
+    let token = NewToken {
+        group_id: Some(id),
+        valid_s: Some(3_600),
+        ..Default::default()
+    };
+    Ok(insert_token(db, &token, "cli").await?)
+}
+
 #[derive(Default)]
 struct NewToken<'a> {
     /// Set for a token of a cluster.
@@ -259,9 +280,9 @@ fn open<T: DeserializeOwned>(
     Ok((sender, value, reply))
 }
 
-fn seal(reply: ResponseKey) -> Reply {
+fn seal(reply: ResponseKey, ack: &Ack) -> Reply {
     reply
-        .seal(&Ack {})
+        .seal(ack)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -299,7 +320,7 @@ async fn enroll(State(app): State<App>, body: Bytes) -> Reply {
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     tracing::info!(host = %name, "agent enrolled");
-    seal(reply)
+    seal(reply, &Ack::default())
 }
 
 fn truncate(s: &str) -> String {
@@ -451,5 +472,26 @@ async fn ingest(State(app): State<App>, body: Bytes) -> Reply {
         .map_err(internal)?;
     }
     tx.commit().await.map_err(internal)?;
-    seal(reply)
+    let checks = Some(targets(&app.db, host_id).await.map_err(internal)?);
+    seal(reply, &Ack { checks })
+}
+
+/// What an admin wants this host to check.
+async fn targets(db: &PgPool, host_id: i64) -> sqlx::Result<Vec<Target>> {
+    let list: Vec<(i64, String, sqlx::types::Json<Kind>, String)> = sqlx::query_as(
+        "SELECT c.id, c.name, to_jsonb(c.kind), c.address FROM checks c JOIN hosts h ON h.id = $1
+         WHERE (c.host_id IS NULL OR c.host_id = h.id)
+           AND (c.group_id IS NULL OR c.group_id = h.group_id)
+         ORDER BY c.id",
+    )
+    .bind(host_id)
+    .fetch_all(db)
+    .await?;
+    let target = |(id, name, kind, address): (_, _, sqlx::types::Json<Kind>, _)| Target {
+        id,
+        name,
+        kind: kind.0,
+        address,
+    };
+    Ok(list.into_iter().map(target).collect())
 }

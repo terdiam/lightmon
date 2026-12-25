@@ -19,21 +19,35 @@ services:
     env_file: [{ path: ../crates/server/.env, format: raw }]
     volumes: [server:/var/lib/lightmon]
     ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:8080/
+      interval: 2s
+      retries: 60
     depends_on:
       db: { condition: service_healthy }
 
-  # Test agent: it sees the container, not the Docker host.
+  # Watches the machine that Docker runs on (on a Mac: Docker's Linux VM). It reads that
+  # machine's files without being root, so it cannot use the Docker socket among them.
+  # `deploy/up.sh docker` enrolls it; until then it only restarts.
   agent:
     build: { context: .., dockerfile: deploy/Dockerfile, target: agent }
-    init: true
-    profiles: [agent]
     command: run
     restart: unless-stopped
-    env_file: [{ path: ../crates/agent/.env, format: raw }]
-    volumes: [agent:/var/lib/lightmon]
-    depends_on: [server]
+    environment: { LIGHTMON_HOST_ROOT: /host }
+    # For the machine's own name, traffic, view of the network, and processes.
+    network_mode: host
+    pid: host
+    read_only: true
+    # Only to ping. `no-new-privileges` would take it away again.
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    volumes:
+      - { type: bind, source: /, target: /host, read_only: true, bind: { propagation: rslave } }
+      - local:/var/lib/lightmon
+    depends_on:
+      server: { condition: service_healthy }
 
 volumes:
   db:
   server:
-  agent:
+  local:

@@ -1,5 +1,7 @@
 <script>
 	// nginx, Caddy, PHP-FPM, and addresses that should answer.
+	import { KINDS, checkState, daysLeft, milliseconds as ms } from '#lib/checks.js';
+	import { percent } from '#lib/format.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import Chart from '#lib/ui/Chart.svelte';
@@ -12,16 +14,15 @@
 	let checks = $derived(state.checks?.data ?? []);
 
 	const SERVER = { ok: 'Running', warn: 'No figures', crit: 'Overloaded' };
-	const CHECK = { ok: 'Answers', warn: 'Certificate ends soon', crit: 'Failing' };
 	const CHECKS = [
-		{ label: 'Address', value: (r) => r.name },
-		{ label: 'State', value: (r) => CHECK[r.status], filter: true },
+		{ label: 'Check', value: (r) => `${r.name} ${r.address ?? ''}` },
+		{ label: 'State', value: (r) => checkState(r)[1], filter: true },
+		{ label: 'Type', value: (r) => KINDS[r.kind] ?? KINDS.http, filter: true },
 		{ label: 'Time', value: (r) => r.ms },
+		{ label: 'Lost', value: (r) => r.loss_percent },
 		{ label: 'Certificate', value: (r) => r.certificate_days },
 		{ label: 'Answer', value: (r) => r.detail }
 	];
-	const days = (n) => (n == null ? '–' : n < 0 ? `ended ${Math.ceil(-n)} days ago` : `${Math.floor(n)} days left`);
-	const ms = (v) => (v == null ? '–' : `${v.toFixed(v < 10 ? 1 : 0)} ms`);
 	const each = (v) => (v == null ? '–' : `${+v.toFixed(2)}/s`);
 	const count = (v) => (v == null ? '–' : `${+v.toFixed(1)}`);
 
@@ -40,19 +41,26 @@
 		['php_fpm_active', 'Busy PHP processes', 'By pool', count],
 		['php_fpm_queue', 'PHP queue', 'Requests waiting for a free process', count],
 		['http_answers_per_second', 'Answers by status', 'Per second, from the access logs', each],
-		['check_ms', 'Response time', 'By address', ms]
+		['check_ms', 'Response time', 'By check', ms],
+		['check_loss_percent', 'Pings lost', 'By check', percent]
 	];
 	let charts = $derived(CHARTS.map(([name, ...rest]) => [...rest, all(name)]).filter(([, , , lines]) => lines.length));
 </script>
 
 {#if checks.length}
-	<Card title="Addresses" icon="check">
-		<Table label="Addresses" columns={CHECKS} rows={checks}>
+	<Card title="Checks" icon="globe">
+		<Table label="Host checks" columns={CHECKS} rows={checks}>
 			{#snippet row(c)}
-				<td class="cell max-w-80 truncate font-medium" title={c.name}>{c.name}</td>
-				<td class="cell"><Badge status={c.status} label={CHECK[c.status]} /></td>
+				{const state = $derived(checkState(c))}
+				<td class="cell max-w-80">
+					<span class="block truncate font-medium" title={c.name}>{c.name}</span>
+					{#if c.address && c.address !== c.name}<span class="block truncate text-xs text-muted" title={c.address}>{c.address}</span>{/if}
+				</td>
+				<td class="cell"><Badge status={state[0]} label={state[1]} /></td>
+				<td class="cell">{KINDS[c.kind] ?? KINDS.http}</td>
 				<td class="cell tabular-nums">{ms(c.ms)}</td>
-				<td class="cell tabular-nums">{days(c.certificate_days)}</td>
+				<td class="cell tabular-nums">{percent(c.loss_percent)}</td>
+				<td class="cell tabular-nums">{daysLeft(c.certificate_days)}</td>
 				<td class="cell max-w-96 truncate text-muted" title={c.detail}>{c.detail}</td>
 			{/snippet}
 		</Table>
@@ -81,7 +89,7 @@
 {/if}
 {#if !checks.length && !servers.length}
 	<p class="card text-muted">
-		No web server found. nginx needs a <code>stub_status</code> page and PHP-FPM a <code>pm.status_path</code>. Addresses to
-		check go into <code>/etc/lightmon/agent.toml</code> on the host.
+		No web server found. nginx needs a <code>stub_status</code> page and PHP-FPM a <code>pm.status_path</code>. Websites,
+		ports and pings are added on the <a class="text-accent hover:underline" href="/checks">Checks page</a>.
 	</p>
 {/if}

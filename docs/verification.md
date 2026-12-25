@@ -332,3 +332,27 @@ The mockup at `/demo` and everything only it used are gone.
 
 Not proven: `install.sh` from the release archive on a real server, the release's Kubernetes
 manifests in a cluster.
+
+## Checks, latency and the local host
+
+| Check | Result |
+|---|---|
+| `deploy/up.sh docker` from nothing (OrbStack, arm64) | database, server and agent start; the machine is a host in the group "Local" without a further step. Running it again enrolls nothing twice |
+| Memory, disk `/`, number of processes, load, uptime against the VM's own `/proc`, `df` and `free` | agree |
+| Rights of that agent | user 10001, no effective capabilities (`NET_RAW` only while it opens a ping socket), host files read-only, Docker's socket is there but closed to it |
+| `web/e2e/checks.mjs`: checks added in a browser, answered by that agent | 200 is good, 404 and a closed port fail, certificate days of a public site, open port, ping with 0% and with 100% lost; edit and delete |
+| Ping of 1.1.1.1 | 12 and 24 ms; `ping` from the same VM 11 to 62 ms, mean 23 ms |
+| Web server stopped | "Failing" within a minute, alert after two |
+| `install.sh` on Debian 12 with systemd, where users may not ping | allowed for the agent's group only, then pings answer; a range that a distribution set is left alone |
+| Refused by the server | other schemes, a user or password in the address, ports out of range, host and group at once, no such host, more than 100, anybody but an admin |
+| Refused by the agent | the same addresses again, whoever sends them; all of them with `remote_checks = false` |
+| Agent of release 0.1.0 with this server | enrolls and sends as before |
+
+Faults that only the real run showed, all fixed: the agent listed its container's processes
+instead of the machine's; empty kernel filesystems were listed as disks; `install.sh` read
+`/proc/sys` in a way that `dash` does not support; alerts for a deleted check stayed open for
+five minutes.
+
+Not proven: a Linux server with plain Docker as the machine under "Local" (OrbStack's VM
+only), IPv6 pings to another machine, partial packet loss on a real line (only 0% and 100%),
+100 checks on one host at once, the changed node agent in Kubernetes.

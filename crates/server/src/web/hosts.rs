@@ -30,7 +30,7 @@ pub(super) async fn list(db: &PgPool, user: &User) -> Result {
                            (SELECT min(severity) FROM alerts a WHERE a.host_id = h.id AND a.status = 'firing') AS alert,
                            l.cpu, l.memory_used, l.memory_total,
                            d.disk_mount, d.disk_used, d.disk_total,
-                           l.load, l.uptime, l.net_rx, l.net_tx
+                           l.load, l.uptime, l.latency_ms, l.net_rx, l.net_tx
                     FROM hosts h
                     LEFT JOIN LATERAL (
                         SELECT max(value) FILTER (WHERE name = 'cpu_percent') AS cpu,
@@ -38,6 +38,7 @@ pub(super) async fn list(db: &PgPool, user: &User) -> Result {
                                max(value) FILTER (WHERE name = 'memory_total_bytes') AS memory_total,
                                max(value) FILTER (WHERE name = 'load_1') AS load,
                                max(value) FILTER (WHERE name = 'uptime_seconds') AS uptime,
+                               max(value) FILTER (WHERE name = 'server_latency_ms') AS latency_ms,
                                sum(value) FILTER (WHERE name = 'net_rx_bytes_per_second' AND iface <> 'lo') AS net_rx,
                                sum(value) FILTER (WHERE name = 'net_tx_bytes_per_second' AND iface <> 'lo') AS net_tx
                         FROM (
@@ -45,7 +46,7 @@ pub(super) async fn list(db: &PgPool, user: &User) -> Result {
                             FROM series s JOIN samples x ON x.series_id = s.id
                             WHERE s.host_id = h.id AND x.time > now() - interval '1 minute'
                               AND s.name IN ('cpu_percent', 'memory_used_bytes', 'memory_total_bytes', 'load_1',
-                                             'uptime_seconds', 'net_rx_bytes_per_second', 'net_tx_bytes_per_second')
+                                             'uptime_seconds', 'server_latency_ms', 'net_rx_bytes_per_second', 'net_tx_bytes_per_second')
                             ORDER BY s.id, x.time DESC
                         ) latest
                     ) l ON true

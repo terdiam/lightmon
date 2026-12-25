@@ -12,6 +12,7 @@ mod kube;
 mod logs;
 mod network;
 mod packages;
+mod ping;
 mod ports;
 pub mod probe;
 mod processes;
@@ -31,7 +32,9 @@ use std::{
 use lightmon_protocol::{LogLine, Sample, state::State};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+pub use checks::Asked;
 pub use fs::Root;
+pub use ping::ServerLatency;
 
 use crate::settings::Settings;
 
@@ -159,7 +162,13 @@ fn spawn<S: Source>(mut source: S, to: &UnboundedSender<Batch>) {
 }
 
 impl Collectors {
-    pub fn new(root: Root, settings: &Settings, keep: &Path) -> anyhow::Result<Self> {
+    pub fn new(
+        root: Root,
+        settings: &Settings,
+        keep: &Path,
+        server: ServerLatency,
+        asked: Asked,
+    ) -> anyhow::Result<Self> {
         let (to, slow) = unbounded_channel();
         let engines = containers::Engine::found(&root);
         let again = engines.iter().map(containers::Engine::again).collect();
@@ -176,9 +185,8 @@ impl Collectors {
         spawn(logs::Journal::new(keep, settings), &to);
         spawn(logs::Files::new(root.clone(), keep, settings), &to);
         spawn(web::WebServers::new(root.clone(), settings)?, &to);
-        if !settings.checks.is_empty() {
-            spawn(checks::Checks::new(&settings.checks)?, &to);
-        }
+        spawn(checks::Checks::new(settings, asked)?, &to);
+        spawn(server, &to);
         spawn(ports::Ports(root.clone()), &to);
         spawn(services::Services::default(), &to);
         spawn(gpu::Gpus(root.clone()), &to);

@@ -118,6 +118,10 @@ impl Collector for DiskCollector {
             let Ok(stat) = rustix::fs::statvfs(disk.mount_point()) else {
                 continue;
             };
+            // The kernel's own, such as debugfs: they hold no files.
+            if stat.f_blocks == 0 {
+                continue;
+            }
             // Like `df`: space kept back for root is neither used nor usable.
             let block = stat.f_frsize as f64;
             let used = stat.f_blocks.saturating_sub(stat.f_bfree) as f64 * block;

@@ -1,11 +1,15 @@
 # Copy to /etc/lightmon/agent.toml. Everything is optional; restart the agent after a change.
-# The server cannot change this file or add addresses to it.
+# The server cannot change this file.
 
 # Addresses that should answer. An https one also reports its certificate.
 # User, password and query are used but never sent to the server.
 checks = [
   # "https://example.com/health",
 ]
+
+# Admins of the server can have this host check addresses too (Checks in the menu): whether
+# one answers and how fast, nothing of what it says. false refuses that.
+# remote_checks = true
 
 # nginx: a `stub_status` page. Unset: /nginx_status, /stub_status and /basic_status
 # on 127.0.0.1. An empty list turns it off; the same goes for the two below.

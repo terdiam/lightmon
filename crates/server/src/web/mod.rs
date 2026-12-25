@@ -6,6 +6,7 @@
 mod alerts;
 mod anomalies;
 mod backups;
+mod checks;
 pub(crate) mod flow;
 mod hosts;
 mod logs;
@@ -195,6 +196,11 @@ enum Op {
     Notifications,
     AlertSettings,
     SetAlertSettings(alerts::Settings),
+    Checks,
+    SaveCheck(checks::Check),
+    DeleteCheck {
+        id: i64,
+    },
     Backups,
     SetBackups(backups::Settings),
     /// Replaces the key pair; the answer holds the private key, this one time.
@@ -246,7 +252,7 @@ impl User {
     }
 }
 
-type Result<T = Value> = std::result::Result<T, StatusCode>;
+pub(crate) type Result<T = Value> = std::result::Result<T, StatusCode>;
 
 fn db_error(e: sqlx::Error) -> StatusCode {
     match &e {
@@ -258,7 +264,7 @@ fn db_error(e: sqlx::Error) -> StatusCode {
     }
 }
 
-fn valid_name(name: &str) -> Result<&str> {
+pub(crate) fn valid_name(name: &str) -> Result<&str> {
     let name = name.trim();
     let ok = !name.is_empty() && name.len() <= 64 && !name.chars().any(char::is_control);
     ok.then_some(name).ok_or(StatusCode::UNPROCESSABLE_ENTITY)
@@ -397,6 +403,7 @@ async fn dispatch(app: &App, headers: &HeaderMap, op: Op) -> Result<(Value, Opti
             | Op::Vulnerabilities(_)
             | Op::Vulnerability { .. }
             | Op::SecurityOverview
+            | Op::Checks
     );
     let handles_alerts = matches!(
         op,
@@ -510,6 +517,9 @@ async fn dispatch(app: &App, headers: &HeaderMap, op: Op) -> Result<(Value, Opti
         Op::Notifications => alerts::notifications(db).await?,
         Op::AlertSettings => alerts::settings(db).await?,
         Op::SetAlertSettings(settings) => alerts::set_settings(db, &user, settings).await?,
+        Op::Checks => checks::list(db, &user).await?,
+        Op::SaveCheck(check) => checks::save(db, &user, check).await?,
+        Op::DeleteCheck { id } => checks::delete(db, &user, id).await?,
         Op::Backups => backups::status(app).await?,
         Op::SetBackups(settings) => backups::set(app, &user, settings).await?,
         Op::BackupKey => backups::new_key(app, &user).await?,

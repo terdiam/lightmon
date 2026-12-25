@@ -1,6 +1,7 @@
 <script>
 	import { page } from '$app/state';
 	import { bytes, rate, uptime, when } from '#lib/format.js';
+	import { milliseconds } from '#lib/checks.js';
 	import AlertList from '#lib/alerts/AlertList.svelte';
 	import { firing } from '#lib/alerts/store.svelte.js';
 	import Containers from '#lib/host/Containers.svelte';
@@ -28,7 +29,7 @@
 				'pressure_cpu_percent', 'pressure_memory_percent', 'pressure_io_percent',
 				'disk_used_bytes', 'disk_total_bytes', 'disk_inodes_percent',
 				'net_rx_bytes_per_second', 'net_tx_bytes_per_second',
-				'disk_io_read_bytes_per_second', 'disk_io_write_bytes_per_second', 'disk_io_latency_ms'
+				'disk_io_read_bytes_per_second', 'disk_io_write_bytes_per_second', 'disk_io_latency_ms', 'server_latency_ms'
 			]
 		},
 		hardware: { label: 'Hardware', names: ['sensor_celsius', 'disk_celsius', 'fan_rpm', 'gpu_percent'] },
@@ -38,17 +39,17 @@
 			names: ['container_cpu_percent', 'container_memory_bytes', 'container_net_rx_bytes_per_second', 'container_net_tx_bytes_per_second']
 		},
 		web: {
-			label: 'Web',
+			label: 'Web and checks',
 			names: [
 				'nginx_requests_per_second', 'nginx_connections', 'caddy_requests_per_second', 'caddy_errors_per_second', 'caddy_latency_ms',
-				'php_fpm_requests_per_second', 'php_fpm_active', 'php_fpm_queue', 'check_ms', 'http_answers_per_second'
+				'php_fpm_requests_per_second', 'php_fpm_active', 'php_fpm_queue', 'check_ms', 'check_loss_percent', 'http_answers_per_second'
 			]
 		},
 		security: { label: 'Security', names: ['vulnerabilities_critical', 'vulnerabilities_high', 'vulnerabilities_exploited'] },
 		kubernetes: { label: 'Kubernetes', names: ['kube_cpu_requested_percent', 'kube_memory_requested_percent'] }
 	};
 
-	let tab = $state(page.url.hash === '#security' ? 'security' : 'metrics');
+	let tab = $state(['#security', '#web'].includes(page.url.hash) ? page.url.hash.slice(1) : 'metrics');
 	let range = $state('1h');
 	let metrics = $state(null);
 	let state = $state({});
@@ -94,8 +95,8 @@
 		['clock', 'Version', cluster.version]
 	] : [
 		['clock', 'Uptime', host?.online ? uptime(host.uptime) : '–'],
-		['gauge', 'Load (1 min)', host?.online ? (host.load?.toFixed(2) ?? '–') : '–'],
-		['cpu', 'CPU threads', state.inventory?.data.cores ?? '–'],
+		['gauge', 'Load (1 min)', host?.online && host.load != null ? `${host.load.toFixed(2)}${state.inventory ? ` on ${state.inventory.data.cores} threads` : ''}` : '–'],
+		['network', 'Latency to lightmon', host?.online ? milliseconds(host.latency_ms) : '–'],
 		['memory', 'Memory', bytes(host?.memory_total)],
 		['download', 'Received', rate(host?.net_rx)],
 		['upload', 'Sent', rate(host?.net_tx)]
